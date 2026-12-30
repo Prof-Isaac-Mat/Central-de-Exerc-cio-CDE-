@@ -1,0 +1,6 @@
+{
+  "name": "Central de Exercícios",
+  "description": "Ambiente interativo de Scaffolding Digital e esvanecimento progressivo para operações com polinômios no 8º ano do Ensino Fundamental — Prof. Isaac.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

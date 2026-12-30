@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Central de Exercícios - Prof. Isaac</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fira+Code:wght@500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f8fafc; }
+        .font-mono { font-family: 'Fira Code', monospace; }
+        .fade-in { animation: fadeIn 0.4s ease-out forwards; opacity: 0; }
+        .slide-up { animation: slideUp 0.4s ease-out forwards; opacity: 0; transform: translateY(15px); }
+        .shake { animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both; }
+        @keyframes fadeIn { to { opacity: 1; } }
+        @keyframes slideUp { to { opacity: 1; transform: translateY(0); } }
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-1px, 0, 0); }
+            20%, 80% { transform: translate3d(2px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+            40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+        .math-history-block {
+            background-color: white;
+            border-left: 4px solid #8b5cf6;
+            padding: 0.75rem 1rem;
+            border-radius: 0.5rem;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            margin-bottom: 0.75rem;
+        }
+        .option-btn {
+            display: block;
+            width: 100%;
+            text-align: left;
+            padding: 0.75rem 1rem;
+            background-color: white;
+            border: 2px solid #e2e8f0;
+            border-radius: 0.75rem;
+            font-weight: 500;
+            font-size: 0.9rem;
+            color: #334155;
+            transition: all 0.2s;
+            cursor: pointer;
+        }
+        .option-btn:hover:not(:disabled) {
+            border-color: #a78bfa;
+            background-color: #f5f3ff;
+            transform: translateY(-2px);
+        }
+        .option-btn.correct {
+            border-color: #10b981;
+            background-color: #d1fae5;
+            color: #065f46;
+            font-weight: 700;
+        }
+        .option-btn.incorrect {
+            border-color: #ef4444;
+            background-color: #fee2e2;
+            color: #991b1b;
+        }
+        .option-btn:disabled { cursor: not-allowed; opacity: 0.7; }
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen p-4 md:p-8 text-slate-800">
+
+    <div class="w-full max-w-3xl bg-white rounded-2xl shadow-xl overflow-hidden">
+        
+        <!-- Cabeçalho -->
+        <div class="bg-slate-900 p-6 text-center text-white relative">
+            <div class="absolute top-4 left-4 bg-purple-500/20 text-purple-200 text-xs font-bold px-2 py-1 rounded uppercase tracking-widest border border-purple-500/30">Projeto de Pesquisa</div>
+            <h1 class="text-2xl md:text-3xl font-extrabold mt-6 md:mt-2">Soma e Subtração de Polinômios</h1>
+            <p class="text-slate-300 mt-1">Andaime Digital Passo a Passo</p>
+        </div>
+
+        <!-- TELA 1: Entrada de Dados -->
+        <div id="input-screen" class="p-6 md:p-8 bg-slate-50 border-b border-slate-200">
+            <p class="text-center text-slate-600 mb-8 font-medium">Preencha os polinômios ou gere um exemplo aleatório para começar a modelagem.</p>
+            
+            <div class="space-y-4 max-w-xl mx-auto">
+                <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                    <label class="block text-xs font-bold text-slate-500 uppercase tracking-wide mb-2 text-center">Polinômio A</label>
+                    <input id="poly-a" type="text" class="w-full text-center text-2xl font-mono border-b-2 border-slate-300 pb-2 focus:outline-none focus:border-purple-500 transition-colors" placeholder="3x² - 2x + 5">
+                </div>
+                
+                <div class="flex justify-center -my-2 relative z-10">
+                    <div class="bg-purple-100 p-1 rounded-lg shadow-sm border border-purple-200">
+                        <select id="operator" class="text-3xl font-black text-purple-700 bg-transparent focus:outline-none cursor-pointer px-4">
+                            <option value="+">+</option>
+                            <option value="-">-</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                    <label class="block text-xs font-bold text-slate-500 uppercase tracking-wide mb-2 text-center">Polinômio B</label>
+                    <input id="poly-b" type="text" class="w-full text-center text-2xl font-mono border-b-2 border-slate-300 pb-2 focus:outline-none focus:border-purple-500 transition-colors" placeholder="x² + 4x - 1">
+                </div>
+            </div>
+            
+            <div class="flex flex-col md:flex-row gap-4 mt-8 max-w-xl mx-auto">
+                <button onclick="gerarExemplo()" class="w-full md:w-1/3 bg-slate-200 text-slate-700 font-bold py-4 px-4 rounded-xl hover:bg-slate-300 transition-colors">Gerar Exemplo</button>
+                <button onclick="iniciarModelagem()" class="w-full md:w-2/3 bg-purple-600 text-white font-bold text-lg py-4 px-4 rounded-xl hover:bg-purple-700 shadow-lg shadow-purple-200 transition-transform active:scale-95">Iniciar Resolução</button>
+            </div>
+        </div>
+
+        <!-- TELA 2: Área de Modelagem (Andaime) -->
+        <div id="modeling-screen" class="hidden flex flex-col h-[750px] max-h-[85vh]">
+            
+            <!-- RESULTADO FINAL E OPERAÇÃO ORIGINAL (Layout Compacto) -->
+            <div class="bg-slate-50 border-b border-slate-200 shrink-0 flex flex-col md:flex-row">
+                <!-- Linha do Alvo -->
+                <div class="p-2 md:p-3 text-center flex-1 border-b md:border-b-0 md:border-r border-slate-200 bg-emerald-50 flex flex-col justify-center">
+                    <p class="text-[10px] font-bold text-emerald-600 uppercase tracking-widest mb-1">O Nosso Alvo</p>
+                    <div id="final-result-display" class="text-lg md:text-xl font-mono font-bold text-emerald-800"></div>
+                </div>
+                <!-- Linha da Operação Original -->
+                <div class="p-2 md:p-3 text-center flex-1 bg-white flex flex-col justify-center">
+                    <p class="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Operação</p>
+                    <div id="original-op-display" class="text-base md:text-lg font-mono font-semibold text-slate-700"></div>
+                </div>
+            </div>
+
+            <!-- Área de Scroll -->
+            <div id="scroll-area" class="flex-1 overflow-y-auto p-3 md:p-4 bg-slate-100 relative">
+                
+                <!-- Painel de Esvanecimento -->
+                <div class="mb-4 flex flex-col sm:flex-row justify-between items-center bg-white p-2 rounded-lg border border-purple-200 shadow-sm slide-up z-10 sticky top-0">
+                    <div class="flex items-center gap-2 mb-2 sm:mb-0">
+                        <span class="text-sm md:text-base">🎛️</span>
+                        <span class="text-xs font-bold text-slate-700">Nível de Suporte:</span>
+                    </div>
+                    <div class="flex flex-wrap justify-center gap-1">
+                        <button onclick="ajustarLiberdade(0)" id="btn-lib-0" class="px-2 py-1 bg-purple-600 text-white border border-transparent rounded text-[10px] font-bold transition-colors">Guiado</button>
+                        <button onclick="ajustarLiberdade(1)" id="btn-lib-1" class="px-2 py-1 bg-slate-100 text-slate-600 border border-slate-200 rounded text-[10px] font-bold hover:bg-slate-200 transition-colors">Pular 1</button>
+                        <button onclick="ajustarLiberdade(2)" id="btn-lib-2" class="px-2 py-1 bg-slate-100 text-slate-600 border border-slate-200 rounded text-[10px] font-bold hover:bg-slate-200 transition-colors">Pular 2</button>
+                        <button onclick="ajustarLiberdade('total')" id="btn-lib-total" class="px-2 py-1 bg-slate-100 text-slate-600 border border-slate-200 rounded text-[10px] font-bold hover:bg-slate-200 transition-colors">Direto</button>
+                    </div>
+                </div>
+
+                <div id="history-container" class="space-y-2 mb-4"></div>
+
+                <div id="interaction-card" class="bg-white rounded-xl shadow-md border-2 border-purple-100 overflow-hidden slide-up">
+                    <div class="bg-purple-50 px-4 py-3 border-b border-purple-100">
+                        <span id="step-badge" class="bg-purple-600 text-white text-[10px] font-bold px-2 py-1 rounded uppercase tracking-wider">Passo 1</span>
+                        <h3 id="step-question" class="text-base md:text-lg font-bold text-slate-800 mt-1 leading-snug">Pergunta...</h3>
+                    </div>
+                    
+                    <div class="p-4 space-y-2" id="options-container"></div>
+
+                    <div id="feedback-area" class="hidden px-4 pb-4">
+                        <div id="feedback-message" class="font-bold text-base mb-2"></div>
+                        <div id="hint-box" class="hidden bg-amber-50 border-l-4 border-amber-400 p-3 rounded text-amber-800 text-xs italic"></div>
+                        <button id="next-step-btn" onclick="avancarPasso()" class="hidden w-full mt-3 bg-emerald-500 text-white font-bold text-base py-2 rounded-lg hover:bg-emerald-600 shadow-md">
+                            Compreendi! Avançar ➔
+                        </button>
+                    </div>
+                </div>
+
+                <div id="success-message" class="hidden text-center p-6 bg-white rounded-xl shadow-lg border-2 border-emerald-200 slide-up mt-4">
+                    <div class="text-4xl mb-3">🏆</div>
+                    <h3 class="text-xl font-extrabold text-slate-800 mb-2">Concluído!</h3>
+                    <p class="text-sm text-slate-600 mb-4">O algoritmo foi internalizado com sucesso.</p>
+                    <button onclick="resetarTudo()" class="bg-slate-800 text-white font-bold py-2 px-6 rounded-lg hover:bg-slate-700 transition-colors">Novo Exercício</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- MOTOR MATEMÁTICO ---
+        function parsePoly(str) {
+            let m = new Map();
+            if(!str) return m;
+            let s = str.replace(/\s/g, '').replace(/\-/g, '+-');
+            let match = s.match(/[a-zA-Z]/);
+            let v = match ? match[0] : 'x';
+            s.split('+').filter(Boolean).forEach(t => {
+                let currentV = (t.match(/[a-zA-Z]/)||[''])[0];
+                let c = 0, k = 'c';
+                if (currentV) {
+                    let p = t.split(currentV);
+                    let cp = p[0];
+                    c = (cp===''||cp==='+')?1:(cp==='-')?-1:parseFloat(cp);
+                    let exp = p[1] ? parseFloat(p[1].replace('^','').replace('²','2').replace('³','3')) : 1;
+                    k = currentV+exp;
+                } else { c = parseFloat(t); }
+                m.set(k, (m.get(k)||0)+c);
+            });
+            return { map: m, variable: v };
+        }
+
+        function formatPoly(m, variable = 'x') {
+            if(m.size===0 || [...m.values()].every(c=>Math.abs(c)<1e-9)) return '0';
+            let res = '';
+            let keys = [...m.keys()].sort((a,b) => {
+                if(a==='c')return 1; if(b==='c')return -1;
+                return parseInt(b.substring(1)) - parseInt(a.substring(1));
+            });
+            keys.forEach(k => {
+                let c = m.get(k); if(Math.abs(c)<1e-9) return;
+                let sign = c>0 ? ' + ' : ' - ';
+                let ac = Math.abs(c);
+                if(k==='c') { res += `${sign}${ac}`; return; }
+                let v = k.charAt(0) || variable;
+                let exp = parseInt(k.substring(1));
+                let cStr = (Math.abs(ac-1)<1e-9 && exp!==0) ? '' : ac;
+                let eStr = '';
+                if(exp>1) {
+                    const sup = {'2':'²','3':'³','4':'⁴','5':'⁵','6':'⁶'};
+                    eStr = sup[exp] || `^${exp}`;
+                }
+                res += `${sign}${cStr}${v}${eStr}`;
+            });
+            if(res.startsWith(' + ')) res = res.substring(3);
+            if(res.startsWith(' - ')) res = '-' + res.substring(3);
+            return res || '0';
+        }
+
+        function normalizeExponents(polyString) { return polyString.replace(/²/g, '^2').replace(/³/g, '^3'); }
+
+        function gerarExemplo() {
+            const vars = ['x', 'a', 'y'];
+            const v = vars[Math.floor(Math.random() * vars.length)];
+            const mapA = new Map(); const mapB = new Map();
+            [2, 1, 0].forEach(exp => {
+                let cA = Math.floor(Math.random() * 9) - 4;
+                let cB = Math.floor(Math.random() * 9) - 4;
+                if(cA !== 0) mapA.set(exp === 0 ? 'c' : v+exp, cA);
+                if(cB !== 0) mapB.set(exp === 0 ? 'c' : v+exp, cB);
+            });
+            document.getElementById('poly-a').value = formatPoly(mapA, v);
+            document.getElementById('operator').value = Math.random() > 0.5 ? '+' : '-';
+            document.getElementById('poly-b').value = formatPoly(mapB, v);
+        }
+
+        // --- ANDAIME LÓGICO ---
+        let passosData = [];
+        let passoAtualIndex = 0;
+
+        function prepararMotorPedagogico(strA, strB, operator) {
+            passosData = []; 
+            const parsedA = parsePoly(normalizeExponents(strA));
+            const parsedB = parsePoly(normalizeExponents(strB));
+            const polyA = parsedA.map; const polyB = parsedB.map; const v = parsedA.variable;
+
+            const mathMontagem = `(${strA}) ${operator} (${strB})`;
+            
+            let mathSinais = `${strA}`;
+            if (operator === '+') {
+                let sB = strB.trim(); if(!sB.startsWith('-')) sB = '+ ' + sB;
+                mathSinais += ` ${sB}`; 
+            } else {
+                let bStrInvertido = '';
+                let tempB = strB.replace(/\s/g,'');
+                if(!tempB.startsWith('-') && !tempB.startsWith('+')) tempB = '+' + tempB;
+                let currentTerm = '';
+                for(let i=0; i<tempB.length; i++) {
+                    let char = tempB[i];
+                    if((char==='+' || char==='-') && currentTerm !== '') {
+                        bStrInvertido += (currentTerm[0]==='+' ? ' - ' : ' + ') + currentTerm.substring(1);
+                        currentTerm = char;
+                    } else { currentTerm += char; }
+                }
+                if(currentTerm) bStrInvertido += (currentTerm[0]==='+' ? ' - ' : ' + ') + currentTerm.substring(1);
+                mathSinais += bStrInvertido;
+            }
+            mathSinais = mathSinais.replace(/\s+/g, ' ').replace(/\+ \+/g, '+ ').replace(/\- \-/g, '+ ').replace(/\+ \-/g, '- ').trim();
+            if(mathSinais.startsWith('+ ')) mathSinais = mathSinais.substring(2);
+
+            let keys = new Set([...polyA.keys(), ...polyB.keys()]);
+            let sKeys = [...keys].sort((a,b) => {
+                if(a==='c')return 1; if(b==='c')return -1;
+                return parseInt(b.substring(1)) - parseInt(a.substring(1));
+            });
+
+            let grp = ''; let resMap = new Map();
+            sKeys.forEach(k => {
+                let cA = polyA.get(k)||0; let cB = polyB.get(k)||0;
+                let operadoB = operator === '+' ? cB : -cB; 
+                resMap.set(k, cA + operadoB); 
+                if(cA===0 && operadoB===0) return;
+                let tA = formatPoly(new Map([[k, cA]]), v);
+                let tB = formatPoly(new Map([[k, Math.abs(operadoB)]]), v); 
+                let ct = (cA !== 0 && operadoB !== 0) ? `(${tA} ${operadoB >= 0 ? '+' : '-'} ${tB})` : (cA !== 0 ? tA : (operadoB < 0 ? `-${tB}` : tB));
+                grp += ` + ${ct}`;
+            });
+            grp = grp.substring(3).replace(/\+ \-/g, '- ').trim();
+            if(grp.startsWith('+ ')) grp = grp.substring(2);
+
+            const mathResultado = formatPoly(resMap, v);
+
+            passosData.push({
+                title: "1. Montagem", question: "Como devemos armar a conta para proteger os sinais?",
+                options: ["Escrever tudo junto.", "Usar parênteses para cada polinômio.", "Juntar as letras agora."],
+                correctAnswer: 1, hint: "Os parênteses funcionam como escudos contra o sinal de fora.",
+                mathResult: mathMontagem, explanation: "Os parênteses garantem que o operador afete todo o polinômio."
+            });
+            passosData.push({
+                title: "2. Sinais", question: `O sinal é de ${operator === '+' ? 'Adição' : 'Subtração'}. O que muda ao tirar os parênteses?`,
+                options: ["Inverte tudo no 2º se for subtração.", "Nada muda nunca.", "Inverte apenas o 1º termo."],
+                correctAnswer: 0, hint: "Sinal de menos antes de parênteses inverte tudo lá dentro.",
+                mathResult: mathSinais, explanation: operator === '+' ? "Sinal de + mantém os sinais." : "Sinal de - inverte o 2º polinômio."
+            });
+            passosData.push({
+                title: "3. Grupos", question: "Quais termos podemos organizar e juntar?",
+                options: ["Pares com pares.", "Qualquer um com x.", "Apenas termos idênticos (mesma letra e expoente)."],
+                correctAnswer: 2, hint: "Não misturamos famílias diferentes (ex: x² é diferente de x).",
+                mathResult: grp, explanation: "Agrupamos monômios semelhantes para facilitar a conta."
+            });
+            passosData.push({
+                title: "4. Redução", question: "Como calculamos o resultado final dos grupos?",
+                options: ["Soma expoentes.", "Opera os coeficientes e REPETE as letras.", "Multiplica tudo."],
+                correctAnswer: 1, hint: "3 maçãs + 2 maçãs = 5 maçãs. A palavra 'maçã' não muda.",
+                mathResult: mathResultado, explanation: "Somamos os números e preservamos a parte literal."
+            });
+
+            return { final: mathResultado, original: `(${strA}) ${operator} (${strB})` };
+        }
+
+        // --- INTERFACE ---
+        function iniciarModelagem() {
+            const strA = document.getElementById('poly-a').value.trim();
+            const strB = document.getElementById('poly-b').value.trim();
+            const op = document.getElementById('operator').value;
+            if(!strA || !strB) return alert("Preencha os campos.");
+
+            document.getElementById('input-screen').classList.add('hidden');
+            document.getElementById('modeling-screen').classList.remove('hidden');
+
+            const dados = prepararMotorPedagogico(strA, strB, op);
+            document.getElementById('final-result-display').innerText = dados.final;
+            document.getElementById('original-op-display').innerText = dados.original;
+
+            ajustarLiberdade(0);
+        }
+
+        function ajustarLiberdade(pulos) {
+            let totalPulos = pulos === 'total' ? passosData.length : pulos;
+            document.querySelectorAll('[id^="btn-lib-"]').forEach(btn => {
+                btn.classList.replace('bg-purple-600', 'bg-slate-100');
+                btn.classList.replace('text-white', 'text-slate-600');
+            });
+            const activeBtn = document.getElementById('btn-lib-' + pulos);
+            if(activeBtn) { activeBtn.classList.replace('bg-slate-100', 'bg-purple-600'); activeBtn.classList.replace('text-slate-600', 'text-white'); }
+
+            const historyContainer = document.getElementById('history-container');
+            historyContainer.innerHTML = '';
+            for(let i = 0; i < totalPulos; i++) {
+                const data = passosData[i];
+                const div = document.createElement('div');
+                div.className = 'math-history-block opacity-80 bg-slate-50'; 
+                div.innerHTML = `<p class="text-[10px] font-bold text-slate-400 uppercase mb-1">${data.title}</p>
+                                 <div class="font-mono text-lg text-slate-600 font-bold">${data.mathResult}</div>`;
+                historyContainer.appendChild(div);
+            }
+            passoAtualIndex = totalPulos;
+            if (passoAtualIndex < passosData.length) {
+                document.getElementById('interaction-card').classList.remove('hidden');
+                document.getElementById('success-message').classList.add('hidden');
+                renderizarPergunta();
+            } else {
+                document.getElementById('interaction-card').classList.add('hidden');
+                document.getElementById('success-message').classList.remove('hidden');
+            }
+        }
+
+        function renderizarPergunta() {
+            const data = passosData[passoAtualIndex];
+            document.getElementById('step-badge').innerText = `Passo ${passoAtualIndex + 1} de 4`;
+            document.getElementById('step-question').innerText = data.question;
+            const container = document.getElementById('options-container');
+            container.innerHTML = '';
+            data.options.forEach((opt, i) => {
+                const btn = document.createElement('button');
+                btn.className = 'option-btn'; btn.innerText = opt;
+                btn.onclick = () => {
+                    const feedbackArea = document.getElementById('feedback-area');
+                    const msg = document.getElementById('feedback-message');
+                    const hint = document.getElementById('hint-box');
+                    feedbackArea.classList.remove('hidden');
+                    if(i === data.correctAnswer) {
+                        btn.classList.add('correct'); msg.innerText = "✓ Correto!";
+                        msg.className = "font-bold text-xl text-emerald-600 mb-2";
+                        hint.classList.add('hidden');
+                        document.getElementById('next-step-btn').classList.remove('hidden');
+                        document.querySelectorAll('.option-btn').forEach(b => b.disabled = true);
+                    } else {
+                        btn.classList.add('incorrect', 'shake'); setTimeout(()=>btn.classList.remove('shake'), 500);
+                        msg.innerText = "✗ Tente novamente."; msg.className = "font-bold text-lg text-red-600 mb-2";
+                        hint.innerHTML = `<strong>Dica:</strong> ${data.hint}`; hint.classList.remove('hidden');
+                    }
+                };
+                container.appendChild(btn);
+            });
+            document.getElementById('feedback-area').classList.add('hidden');
+            document.getElementById('next-step-btn').classList.add('hidden');
+            document.getElementById('interaction-card').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+
+        function avancarPasso() {
+            const data = passosData[passoAtualIndex];
+            const div = document.createElement('div');
+            div.className = 'math-history-block slide-up';
+            div.innerHTML = `<div class="flex items-center gap-2 mb-1"><span class="bg-emerald-100 text-emerald-800 text-[10px] font-black px-2 py-0.5 rounded">PASSO ${passoAtualIndex + 1}</span><p class="text-[10px] font-bold text-slate-500 uppercase">${data.title}</p></div>
+                             <div class="font-mono text-xl text-purple-700 font-bold">${data.mathResult}</div>
+                             <p class="text-xs text-slate-400 italic mt-2">"${data.explanation}"</p>`;
+            document.getElementById('history-container').appendChild(div);
+            passoAtualIndex++;
+            if (passoAtualIndex < passosData.length) renderizarPergunta();
+            else { document.getElementById('interaction-card').classList.add('hidden'); document.getElementById('success-message').classList.remove('hidden'); }
+        }
+
+        function resetarTudo() {
+            document.getElementById('modeling-screen').classList.add('hidden');
+            document.getElementById('input-screen').classList.remove('hidden');
+            window.scrollTo(0,0);
+        }
+    </script>
+</body>
+</html>

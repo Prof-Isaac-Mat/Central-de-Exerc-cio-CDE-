@@ -117,6 +117,9 @@ export function buildFullResearchDocument(
   lines.push(
     '- Versão 3 (Mediação semiótica e contingência): inclusão de problemas contextualizados com figuras geométricas SVG interativas (perímetro, comparação de cercados, modelo de área particionado na multiplicação e dimensão desconhecida na divisão); calibração da divisão (polinômio ÷ monômio evoluindo para método da chave); exemplos-âncora fixos no Nível 1; suporte contingente bidirecional (Nível 2 ↔ Nível 3); persistência do progresso visual; separação entre Visão do Estudante e Área do Professor com sincronização no Google Docs.'
   );
+  lines.push(
+    '- Versão 4 (Rigor de coleta, acessibilidade, fidelidade visual e justificativas qualitativas): registro de tentativas não concluídas (evitando viés de sobrevivência), respostas incorretas literais e transições contingentes (oferta/aceite N2 ↔ N3); duas novas categorias diagnósticas exclusivas para Divisão (expoente na divisão e sinal na divisão/método da chave); correção do indicador de dicas realmente exibidas e separação de etapas certas de 1ª no Nível 1; correção da Etapa 3 da divisão por monômio (estratégia termo a termo); ocultação do código padrão na tela de bloqueio + Modo Coleta em sala (código obrigatório e pausa na entrada livre do Nível 1); recomendação não bloqueante de avanço ao Nível 3 após 3/4 (75%) no Nível 2; acessibilidade (aria-live, foco entre etapas e movimento reduzido); perguntas abertas estratégicas opcionais com colunas próprias no CSV para subsidiar a Análise Temática; remoção de todos os placeholders que antecipavam respostas (16 no Nível 2 e 3 em checkpoints); e ajuste proporcional das figuras geométricas (trapézio não isósceles, quadrilátero escalonado, cercados comparados, modelo de área em escala uniforme e nota explícita de esquema nos retângulos de divisão).'
+  );
   lines.push('');
 
   lines.push('7. RESUMO DOS REGISTROS LOCAIS DESTE DISPOSITIVO');
@@ -148,7 +151,7 @@ export function buildAppendUpdateEntry(
     '------------------------------------------------------------',
     `REGISTRO DE EVOLUÇÃO DA CDE — ${formatDatePtBr()}`,
     `- Inventário atual: ${totalExercises} tarefas graduadas nos Níveis 2 e 3 (${visualExercises} com figuras geométricas vetoriais) + 12 exemplos-âncora no Nível 1.`,
-    `- Recursos pedagógicos ativos: 4 módulos de polinômios (divisão escalonada de polinômio ÷ monômio até método da chave), suporte contingente bidirecional (Nível 2 ↔ Nível 3), persistência do progresso por código anônimo, diagnóstico de 7 categorias de desvio de rota e Área do Professor separada.`,
+    `- Recursos pedagógicos e de coleta ativos (Versão 4): 4 módulos de polinômios (divisão escalonada até o método da chave, etapa 3 diferenciada para monômio), 9 categorias diagnósticas de erro (incluindo 2 exclusivas para divisão), registro de tentativas não concluídas, respostas incorretas literais, transições contingentes N2 ↔ N3, dicas realmente exibidas e etapas certas de 1ª no Nível 1, Modo Coleta em sala (código obrigatório e pausa na entrada livre), recomendação de domínio 3/4 no Nível 2, acessibilidade (aria-live + foco), perguntas abertas estratégicas com colunas próprias no CSV, placeholders livres de dica de resposta (Nível 2 e checkpoints) e diagramas geométricos proporcionais.`,
     `- Registros locais no dispositivo neste momento: ${sessionRecords.length}.`,
   ];
 

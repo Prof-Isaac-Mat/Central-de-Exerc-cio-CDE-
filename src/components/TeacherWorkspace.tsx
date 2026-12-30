@@ -41,6 +41,8 @@ const DEFAULT_PIN = '2026';
 interface TeacherWorkspaceProps {
   records: SessionRecord[];
   onClearRecords: () => void;
+  collectionMode: boolean;
+  onToggleCollectionMode: () => void;
 }
 
 type TeacherTab = 'data' | 'docs';
@@ -54,7 +56,12 @@ function loadTeacherPin(): string {
   }
 }
 
-export function TeacherWorkspace({ records, onClearRecords }: TeacherWorkspaceProps) {
+export function TeacherWorkspace({
+  records,
+  onClearRecords,
+  collectionMode,
+  onToggleCollectionMode,
+}: TeacherWorkspaceProps) {
   const [savedPin, setSavedPin] = useState<string>(() => loadTeacherPin());
   const [unlocked, setUnlocked] = useState(false);
   const [pinInput, setPinInput] = useState('');
@@ -322,13 +329,6 @@ export function TeacherWorkspace({ records, onClearRecords }: TeacherWorkspacePr
           >
             Desbloquear área do professor
           </button>
-
-          {savedPin === DEFAULT_PIN && (
-            <p className="text-xs text-slate-500 text-center">
-              Código inicial padrão: <span className="font-mono font-semibold">2026</span> (você
-              pode alterá-lo assim que entrar).
-            </p>
-          )}
         </form>
       </section>
     );
@@ -373,6 +373,19 @@ export function TeacherWorkspace({ records, onClearRecords }: TeacherWorkspacePr
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            aria-pressed={collectionMode}
+            onClick={onToggleCollectionMode}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+              collectionMode
+                ? 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+            title="Quando ativo, oculta a entrada livre do Nível 1 para preservar apenas os 3 exemplos-âncora durante a coleta em sala."
+          >
+            Modo coleta: {collectionMode ? 'Ativo' : 'Desativado'}
+          </button>
           <button
             type="button"
             onClick={() => setEditingPin((v) => !v)}

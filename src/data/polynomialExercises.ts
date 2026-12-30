@@ -16,7 +16,7 @@ export const POLYNOMIAL_EXERCISES: PolyExercise[] = [
     ],
     expectedPolynomial: '7x + 2',
     displayAnswer: '7x + 2',
-    answerPlaceholder: 'Ex: 7x + 2',
+    answerPlaceholder: 'Digite a expressão reduzida',
     diagnosisContext: {
       operation: 'like-terms',
       polyA: '5x + 3 + 2x - 1',
@@ -86,7 +86,7 @@ export const POLYNOMIAL_EXERCISES: PolyExercise[] = [
     ],
     expectedPolynomial: '3a^2 + 5a',
     displayAnswer: '3a² + 5a',
-    answerPlaceholder: 'Ex: 3a² + 5a',
+    answerPlaceholder: 'Digite a expressão reduzida',
     diagnosisContext: {
       operation: 'like-terms',
       polyA: '4a^2 + 3a - a^2 + 2a',
@@ -183,7 +183,7 @@ export const POLYNOMIAL_EXERCISES: PolyExercise[] = [
     ],
     expectedPolynomial: '4x^2 - 3x - 3',
     displayAnswer: '4x² − 3x − 3',
-    answerPlaceholder: 'Ex: 4x² - 3x - 3',
+    answerPlaceholder: 'Digite a expressão reduzida',
     diagnosisContext: {
       operation: 'like-terms',
       polyA: '6x^2 - 4x + 5 - 2x^2 + x - 8',
@@ -209,7 +209,7 @@ export const POLYNOMIAL_EXERCISES: PolyExercise[] = [
           prompt: 'Qual é o coeficiente resultante da família em x (−4 + 1)?',
           type: 'number',
           answer: -3,
-          placeholder: 'Ex: -3',
+          placeholder: 'Digite um número inteiro',
         },
       },
       {
@@ -265,7 +265,14 @@ export const POLYNOMIAL_EXERCISES: PolyExercise[] = [
     ],
     diagram: {
       type: 'polygon-perimeter',
-      caption: 'Horta retangular/trapezoidal da escola',
+      caption: 'Horta em formato de trapézio',
+      // Proporção fiel para x = 4: topo=11 (220px), direita=5 (100px), base=14 (280px), esquerda=4 (80px)
+      vertices: [
+        [90, 68],
+        [310, 68],
+        [370, 148],
+        [90, 148],
+      ],
       sides: [
         { position: 'top', label: '2x + 3', familyIndex: 0 },
         { position: 'right', label: 'x + 1', familyIndex: 1 },
@@ -275,7 +282,7 @@ export const POLYNOMIAL_EXERCISES: PolyExercise[] = [
     },
     expectedPolynomial: '7x + 6',
     displayAnswer: '7x + 6',
-    answerPlaceholder: 'Ex: 7x + 6',
+    answerPlaceholder: 'Digite o perímetro reduzido',
     diagnosisContext: {
       operation: 'like-terms',
       polyA: '2x + 3 + x + 1 + 3x + 2 + x',
@@ -424,6 +431,13 @@ export const POLYNOMIAL_EXERCISES: PolyExercise[] = [
     diagram: {
       type: 'polygon-perimeter',
       caption: 'Terreno com medidas algébricas em metros',
+      // Proporção fiel para x = 2: topo=9 (180px), direita=6 (120px), base=8 (160px), esquerda=4 (80px)
+      vertices: [
+        [131, 96],
+        [306, 54],
+        [308, 174],
+        [148, 174],
+      ],
       sides: [
         { position: 'top', label: '2x² + 1', familyIndex: 0 },
         { position: 'right', label: '3x', familyIndex: 1 },
@@ -478,7 +492,7 @@ export const POLYNOMIAL_EXERCISES: PolyExercise[] = [
     ],
     expectedPolynomial: '5x^2 - 2x - 4',
     displayAnswer: '5x² − 2x − 4',
-    answerPlaceholder: 'Ex: 5x² - 2x - 4',
+    answerPlaceholder: 'Digite o polinômio resultante',
     diagnosisContext: {
       operation: 'add',
       polyA: '3x^2 + 2x - 5',
@@ -566,7 +580,7 @@ export const POLYNOMIAL_EXERCISES: PolyExercise[] = [
     ],
     expectedPolynomial: '3x^2 + 7x - 6',
     displayAnswer: '3x² + 7x − 6',
-    answerPlaceholder: 'Ex: 3x² + 7x - 6',
+    answerPlaceholder: 'Digite o polinômio resultante',
     diagnosisContext: {
       operation: 'sub',
       polyA: '5x^2 + 4x - 2',
@@ -646,7 +660,7 @@ export const POLYNOMIAL_EXERCISES: PolyExercise[] = [
     ],
     expectedPolynomial: '5a^2 - 6a + 8',
     displayAnswer: '5a² − 6a + 8',
-    answerPlaceholder: 'Ex: 5a² - 6a + 8',
+    answerPlaceholder: 'Digite o polinômio resultante',
     diagnosisContext: {
       operation: 'sub',
       polyA: '4a^2 - a + 6',
@@ -671,7 +685,7 @@ export const POLYNOMIAL_EXERCISES: PolyExercise[] = [
           prompt: 'Qual será o novo coeficiente de a² ao juntar 4a² + 1a²?',
           type: 'number',
           answer: 5,
-          placeholder: 'Ex: 5',
+          placeholder: 'Digite o número',
         },
       },
       {
@@ -727,7 +741,7 @@ export const POLYNOMIAL_EXERCISES: PolyExercise[] = [
     },
     expectedPolynomial: '3x^2 - 2x + 5',
     displayAnswer: '3x² − 2x + 5',
-    answerPlaceholder: 'Ex: 3x² - 2x + 5',
+    answerPlaceholder: 'Digite o polinômio resultante',
     diagnosisContext: {
       operation: 'sub',
       polyA: '5x^2 + 4x + 6',
@@ -987,7 +1001,7 @@ export const POLYNOMIAL_EXERCISES: PolyExercise[] = [
     ],
     expectedPolynomial: '6x^2 + 15x',
     displayAnswer: '6x² + 15x',
-    answerPlaceholder: 'Ex: 6x² + 15x',
+    answerPlaceholder: 'Digite o produto',
     diagnosisContext: {
       operation: 'mul',
       polyA: '3x',
@@ -1046,7 +1060,7 @@ export const POLYNOMIAL_EXERCISES: PolyExercise[] = [
     ],
     expectedPolynomial: '-2a^3 + 6a^2 - 8a',
     displayAnswer: '−2a³ + 6a² − 8a',
-    answerPlaceholder: 'Ex: -2a³ + 6a² - 8a',
+    answerPlaceholder: 'Digite o produto',
     diagnosisContext: {
       operation: 'mul',
       polyA: '-2a',
@@ -1113,7 +1127,7 @@ export const POLYNOMIAL_EXERCISES: PolyExercise[] = [
     ],
     expectedPolynomial: 'x^2 + 5x + 6',
     displayAnswer: 'x² + 5x + 6',
-    answerPlaceholder: 'Ex: x² + 5x + 6',
+    answerPlaceholder: 'Digite o polinômio reduzido',
     diagnosisContext: {
       operation: 'mul',
       polyA: 'x + 3',
@@ -1197,7 +1211,7 @@ export const POLYNOMIAL_EXERCISES: PolyExercise[] = [
     },
     expectedPolynomial: 'x^2 + 7x + 12',
     displayAnswer: 'x² + 7x + 12',
-    answerPlaceholder: 'Ex: x² + 7x + 12',
+    answerPlaceholder: 'Digite o polinômio da área',
     diagnosisContext: {
       operation: 'mul',
       polyA: 'x + 4',
@@ -1214,7 +1228,7 @@ export const POLYNOMIAL_EXERCISES: PolyExercise[] = [
           prompt: 'Qual é a área da região do canto inferior direito (3 · 4)?',
           type: 'number',
           answer: 12,
-          placeholder: 'Ex: 12',
+          placeholder: 'Digite o número',
         },
       },
       {
@@ -1435,7 +1449,7 @@ export const POLYNOMIAL_EXERCISES: PolyExercise[] = [
     ],
     expectedPolynomial: '2x + 3',
     displayAnswer: '2x + 3',
-    answerPlaceholder: 'Ex: 2x + 3',
+    answerPlaceholder: 'Digite o quociente',
     diagnosisContext: {
       operation: 'div',
       polyA: '6x^2 + 9x',
@@ -1510,10 +1524,11 @@ export const POLYNOMIAL_EXERCISES: PolyExercise[] = [
       totalArea: '8x² + 12x',
       knownSide: '4x',
       firstStepHint: '2x + ?',
+      splitRatio: 0.67,
     },
     expectedPolynomial: '2x + 3',
     displayAnswer: '2x + 3',
-    answerPlaceholder: 'Ex: 2x + 3',
+    answerPlaceholder: 'Digite o comprimento',
     diagnosisContext: {
       operation: 'div',
       polyA: '8x^2 + 12x',
@@ -1571,7 +1586,7 @@ export const POLYNOMIAL_EXERCISES: PolyExercise[] = [
     ],
     expectedPolynomial: 'x + 3',
     displayAnswer: 'x + 3',
-    answerPlaceholder: 'Ex: x + 3',
+    answerPlaceholder: 'Digite o quociente Q(x)',
     diagnosisContext: {
       operation: 'div',
       polyA: 'x^2 + 5x + 6',
@@ -1650,10 +1665,11 @@ export const POLYNOMIAL_EXERCISES: PolyExercise[] = [
       totalArea: 'x² + 7x + 10',
       knownSide: 'x + 2',
       firstStepHint: 'x + ?',
+      splitRatio: 0.44,
     },
     expectedPolynomial: 'x + 5',
     displayAnswer: 'x + 5',
-    answerPlaceholder: 'Ex: x + 5',
+    answerPlaceholder: 'Digite o comprimento',
     diagnosisContext: {
       operation: 'div',
       polyA: 'x^2 + 7x + 10',

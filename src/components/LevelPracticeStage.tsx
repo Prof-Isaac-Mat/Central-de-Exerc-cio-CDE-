@@ -28,6 +28,8 @@ import { NotebookTokenLine } from './MathDisplay';
 import { GeometryDiagram } from './GeometryDiagram';
 import { MathKeypad } from './MathKeypad';
 import { FeedbackBar } from './FeedbackBar';
+import { ReflectionPromptBox } from './ReflectionPromptBox';
+import { getLevelThreeReflectionPrompt } from '../data/reflectionPrompts';
 
 interface LevelPracticeStageProps {
   module: PolyModuleId;
@@ -44,6 +46,8 @@ interface LevelPracticeStageProps {
     rating: Exclude<AffectiveRating, null>,
     note?: string
   ) => void;
+  onUpdateReflection?: (id: string, question: string, explanation: string) => void;
+  onAppendContingencyEvent?: (id: string, event: string) => void;
   onAdvanceToLevel3?: () => void;
   onReturnToLevel2?: () => void;
 }
@@ -57,6 +61,8 @@ export function LevelPracticeStage({
   onMarkCompleted,
   onRecordCompleted,
   onUpdateAffective,
+  onUpdateReflection,
+  onAppendContingencyEvent,
   onAdvanceToLevel3,
   onReturnToLevel2,
 }: LevelPracticeStageProps) {
@@ -72,12 +78,15 @@ export function LevelPracticeStage({
   const [attempts, setAttempts] = useState(0);
   const [consecutiveErrors, setConsecutiveErrors] = useState(0);
   const [errorCategories, setErrorCategories] = useState<ErrorCategory[]>([]);
+  const [wrongInputs, setWrongInputs] = useState<string[]>([]);
+  const [contingencyEvents, setContingencyEvents] = useState<string[]>([]);
   const [diagnosis, setDiagnosis] = useState<ErrorDiagnosis | null>(null);
   const [solved, setSolved] = useState(false);
   const [showReview, setShowReview] = useState(false);
   const [recordId, setRecordId] = useState<string | null>(null);
   const [affectiveRating, setAffectiveRating] = useState<AffectiveRating>(null);
   const [studentNote, setStudentNote] = useState('');
+  const [studentExplanation, setStudentExplanation] = useState('');
 
   // Level 2 progressive hints & mandatory checkpoint state
   const [hintOpen, setHintOpen] = useState(false);
@@ -89,27 +98,113 @@ export function LevelPracticeStage({
 
   const startedAtRef = useRef<number>(Date.now());
   const answerInputRef = useRef<HTMLInputElement>(null);
+  const promptRef = useRef<HTMLParagraphElement>(null);
+  const [liveAnnouncement, setLiveAnnouncement] = useState('');
+  const flushedRef = useRef(false);
+  const latestAttemptRef = useRef({
+    exerciseTitle: '',
+    inputSummary: '',
+    resultSummary: '',
+    attempts: 0,
+    errorCategories: [] as ErrorCategory[],
+    wrongInputs: [] as string[],
+    contingencyEvents: [] as string[],
+    hintsViewed: 0,
+    checkpointsPassed: 0,
+    solved: false,
+  });
 
   const exercise = exercises[selectedIndex] || exercises[0];
   const isLevel2 = level === 'level-2';
+
+  useEffect(() => {
+    if (!exercise) return;
+    latestAttemptRef.current = {
+      exerciseTitle: exercise.title,
+      inputSummary: exercise.diagnosisContext.polyB
+        ? `${exercise.diagnosisContext.polyA} | ${exercise.diagnosisContext.polyB}`
+        : exercise.diagnosisContext.polyA || exercise.title,
+      resultSummary: exercise.displayAnswer,
+      attempts,
+      errorCategories,
+      wrongInputs,
+      contingencyEvents,
+      hintsViewed: maxHintsViewed,
+      checkpointsPassed: passedCheckpoints.length,
+      solved,
+    };
+  }, [
+    exercise,
+    attempts,
+    errorCategories,
+    wrongInputs,
+    contingencyEvents,
+    maxHintsViewed,
+    passedCheckpoints.length,
+    solved,
+  ]);
+
+  const flushUnsolvedAttempt = (extraEvent?: string) => {
+    const snap = latestAttemptRef.current;
+    if (flushedRef.current || snap.solved) return;
+    if (snap.attempts === 0 && snap.hintsViewed === 0 && !extraEvent) return;
+    flushedRef.current = true;
+    const durationSeconds = Math.max(
+      1,
+      Math.round((Date.now() - startedAtRef.current) / 1000)
+    );
+    const events = extraEvent
+      ? Array.from(new Set([...snap.contingencyEvents, extraEvent]))
+      : snap.contingencyEvents;
+    onRecordCompleted({
+      participantCode,
+      module,
+      moduleLabel,
+      fadingLevel: level,
+      activityTitle: snap.exerciseTitle,
+      inputSummary: snap.inputSummary,
+      resultSummary: snap.resultSummary,
+      attempts: snap.attempts,
+      errorCategories: snap.errorCategories,
+      wrongInputs: snap.wrongInputs,
+      contingencyEvents: events,
+      hintsViewed: snap.hintsViewed,
+      checkpointsPassed: snap.checkpointsPassed,
+      conceptualRevisions: 0,
+      durationSeconds,
+      outcome: 'nao_concluido',
+    });
+  };
+
+  useEffect(() => {
+    return () => {
+      flushUnsolvedAttempt();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const resetExerciseState = () => {
     setAnswerInput('');
     setAttempts(0);
     setConsecutiveErrors(0);
     setErrorCategories([]);
+    setWrongInputs([]);
+    setContingencyEvents([]);
     setDiagnosis(null);
     setSolved(false);
     setShowReview(false);
     setRecordId(null);
     setAffectiveRating(null);
     setStudentNote('');
+    setStudentExplanation('');
     setHintOpen(false);
     setHintStage(0);
     setMaxHintsViewed(0);
     setPassedCheckpoints([]);
     setCheckpointInput('');
     setCheckpointError(null);
+    setLiveAnnouncement('');
+    flushedRef.current = false;
     startedAtRef.current = Date.now();
   };
 
@@ -119,8 +214,11 @@ export function LevelPracticeStage({
   }, [module, level]);
 
   const handleSelectExercise = (idx: number) => {
+    if (idx === selectedIndex) return;
+    flushUnsolvedAttempt();
     setSelectedIndex(idx);
     resetExerciseState();
+    window.setTimeout(() => promptRef.current?.focus(), 60);
   };
 
   const handleInsertToken = (token: string) => {
@@ -146,12 +244,17 @@ export function LevelPracticeStage({
       setConsecutiveErrors(0);
       setSolved(true);
       setHintOpen(false);
+      flushedRef.current = true;
       onMarkCompleted(exercise.id);
 
       const durationSeconds = Math.max(
         1,
         Math.round((Date.now() - startedAtRef.current) / 1000)
       );
+      const events =
+        isLevel2 && nextAttempts === 1 && maxHintsViewed === 0 && onAdvanceToLevel3
+          ? Array.from(new Set([...contingencyEvents, 'oferta_avanco_n3']))
+          : contingencyEvents;
       const id = onRecordCompleted({
         participantCode,
         module,
@@ -164,23 +267,37 @@ export function LevelPracticeStage({
         resultSummary: exercise.displayAnswer,
         attempts: nextAttempts,
         errorCategories,
+        wrongInputs,
+        contingencyEvents: events,
         hintsViewed: maxHintsViewed,
         checkpointsPassed: passedCheckpoints.length,
         conceptualRevisions: 0,
         durationSeconds,
+        outcome: 'resolvido',
       });
+      setContingencyEvents(events);
       setRecordId(id);
+      setLiveAnnouncement(`Resposta correta! ${exercise.displayAnswer}.`);
     } else {
       const diag = diagnosePolynomialError(
         answerInput,
         exercise.expectedPolynomial,
         exercise.diagnosisContext
       );
+      const trimmedWrong = answerInput.trim();
+      const nextConsecutive = consecutiveErrors + 1;
       setDiagnosis(diag);
-      setConsecutiveErrors((c) => c + 1);
+      setLiveAnnouncement(`${diag.title}. ${diag.cognitiveMessage}`);
+      setConsecutiveErrors(nextConsecutive);
+      setWrongInputs((prev) => [...prev, trimmedWrong]);
       setErrorCategories((prev) =>
         prev.includes(diag.category) ? prev : [...prev, diag.category]
       );
+      if (!isLevel2 && nextConsecutive >= 2 && onReturnToLevel2) {
+        setContingencyEvents((prev) =>
+          prev.includes('oferta_retorno_n2') ? prev : [...prev, 'oferta_retorno_n2']
+        );
+      }
     }
   };
 
@@ -296,6 +413,10 @@ export function LevelPracticeStage({
 
       {/* Main Problem Card */}
       <section className="bg-white border border-slate-200 rounded-xl p-5 sm:p-7 space-y-6">
+        <p role="status" aria-live="polite" className="sr-only">
+          {liveAnnouncement}
+        </p>
+
         {/* Header & Problem Statement */}
         <div className="space-y-4 pb-5 border-b border-slate-200">
           <div className="space-y-2">
@@ -304,7 +425,11 @@ export function LevelPracticeStage({
               <span>{exercise.skillFocus}</span>
             </div>
 
-            <p className="text-lg sm:text-xl text-slate-950 font-medium leading-relaxed pt-1">
+            <p
+              ref={promptRef}
+              tabIndex={-1}
+              className="text-lg sm:text-xl text-slate-950 font-medium leading-relaxed pt-1 focus:outline-none"
+            >
               <NotebookTokenLine tokens={exercise.promptTokens} />
             </p>
           </div>
@@ -411,7 +536,10 @@ export function LevelPracticeStage({
                 </p>
                 <button
                   type="button"
-                  onClick={onReturnToLevel2}
+                  onClick={() => {
+                    flushUnsolvedAttempt('aceitou_retorno_n2');
+                    onReturnToLevel2();
+                  }}
                   className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-white border border-amber-400 text-amber-950 hover:bg-amber-100 transition-colors whitespace-nowrap shrink-0"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
@@ -588,7 +716,12 @@ export function LevelPracticeStage({
                 </p>
                 <button
                   type="button"
-                  onClick={onAdvanceToLevel3}
+                  onClick={() => {
+                    if (recordId && onAppendContingencyEvent) {
+                      onAppendContingencyEvent(recordId, 'aceitou_avanco_n3');
+                    }
+                    onAdvanceToLevel3();
+                  }}
                   className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#EBF5FB] text-[#154360] hover:bg-[#D6EAF8] transition-colors whitespace-nowrap shrink-0"
                 >
                   Testar Nível 3
@@ -606,6 +739,24 @@ export function LevelPracticeStage({
                 ))}
               </div>
             )}
+
+            {!isLevel2 && (() => {
+              const reflectionQ = getLevelThreeReflectionPrompt(exercise);
+              if (!reflectionQ) return null;
+              return (
+                <ReflectionPromptBox
+                  key={exercise.id}
+                  question={reflectionQ}
+                  savedValue={studentExplanation}
+                  onSave={(explanation) => {
+                    setStudentExplanation(explanation);
+                    if (recordId && onUpdateReflection) {
+                      onUpdateReflection(recordId, reflectionQ, explanation);
+                    }
+                  }}
+                />
+              );
+            })()}
 
             <FeedbackBar
               rating={affectiveRating}

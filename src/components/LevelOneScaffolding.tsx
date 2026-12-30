@@ -37,11 +37,14 @@ import {
 } from './MathDisplay';
 import { MathKeypad } from './MathKeypad';
 import { FeedbackBar } from './FeedbackBar';
+import { ReflectionPromptBox } from './ReflectionPromptBox';
+import { LEVEL_ONE_REFLECTION_PROMPTS } from '../data/reflectionPrompts';
 
 interface LevelOneScaffoldingProps {
   module: PolyModuleId;
   moduleLabel: string;
   participantCode: string;
+  collectionMode?: boolean;
   onRecordCompleted: (
     payload: Omit<SessionRecord, 'id' | 'timestamp' | 'affectiveRating' | 'studentNote'>
   ) => string;
@@ -50,6 +53,7 @@ interface LevelOneScaffoldingProps {
     rating: Exclude<AffectiveRating, null>,
     note?: string
   ) => void;
+  onUpdateReflection?: (id: string, question: string, explanation: string) => void;
   onAdvanceToLevel2: () => void;
 }
 
@@ -396,21 +400,37 @@ function buildDivisionRun(sol: PolyDivisionSolution): ActiveRun {
       title: isMonomialDivisor
         ? '3. Concluir a divisão de todos os termos'
         : '3. Multiplicar de volta e subtrair na chave',
-      question:
-        'Depois de achar cada termo do quociente e multiplicá-lo pelo divisor, por que invertemos o sinal ao colocar o resultado embaixo do dividendo?',
-      options: [
-        'Para subtrair esse produto e anular o termo de maior grau, avançando até o resto final',
-        'Para somar e aumentar o grau do dividendo',
-        'Porque todo resto precisa ser negativo',
-      ],
+      question: isMonomialDivisor
+        ? 'Depois de dividir o primeiro termo do dividendo pelo monômio divisor, como concluímos a divisão?'
+        : 'Depois de achar cada termo do quociente e multiplicá-lo pelo divisor, por que invertemos o sinal ao colocar o resultado embaixo do dividendo?',
+      options: isMonomialDivisor
+        ? [
+            'Dividimos também todos os demais termos do dividendo pelo mesmo monômio e reunimos o quociente',
+            'Repetimos os demais termos sem dividir',
+            'Somamos o divisor aos termos que sobraram',
+          ]
+        : [
+            'Para subtrair esse produto e anular o termo de maior grau, avançando até o resto final',
+            'Para somar e aumentar o grau do dividendo',
+            'Porque todo resto precisa ser negativo',
+          ],
       correctIndex: 0,
-      hint: 'Assim como na divisão numérica na chave, multiplicamos pelo divisor e subtraímos do dividendo até o resto ficar com grau menor que o divisor.',
-      explanation: sol.isExact
-        ? 'Excelente! Repetindo o ciclo até zerar, confirmamos que a divisão é exata (resto zero).'
-        : `Perfeito! Paramos quando o grau do resto (${formatPolyTermsPlain(
-            sol.remainderTerms,
-            true
-          )}) fica menor que o grau do divisor.`,
+      hint: isMonomialDivisor
+        ? 'Na divisão de polinômio por monômio, o divisor atua sobre cada termo do dividendo (um por um), aplicando divisão de coeficientes e subtração de expoentes.'
+        : 'Assim como na divisão numérica na chave, multiplicamos pelo divisor e subtraímos do dividendo até o resto ficar com grau menor que o divisor.',
+      explanation: isMonomialDivisor
+        ? sol.isExact
+          ? 'Excelente! Dividindo cada termo pelo monômio divisor, obtemos o quociente completo (divisão exata).'
+          : `Perfeito! Dividimos cada termo pelo monômio divisor até que o grau do resto (${formatPolyTermsPlain(
+              sol.remainderTerms,
+              true
+            )}) fique menor que o grau do divisor.`
+        : sol.isExact
+          ? 'Excelente! Repetindo o ciclo até zerar, confirmamos que a divisão é exata (resto zero).'
+          : `Perfeito! Paramos quando o grau do resto (${formatPolyTermsPlain(
+              sol.remainderTerms,
+              true
+            )}) fica menor que o grau do divisor.`,
       renderMath: () => <LongDivisionBracket trace={sol.trace} revealQuotient={true} />,
     },
   ];
@@ -475,8 +495,10 @@ export function LevelOneScaffolding({
   module,
   moduleLabel,
   participantCode,
+  collectionMode = false,
   onRecordCompleted,
   onUpdateAffective,
+  onUpdateReflection,
   onAdvanceToLevel2,
 }: LevelOneScaffoldingProps) {
   // Inputs per module (aligned to Anchor 1 by default)
@@ -500,13 +522,18 @@ export function LevelOneScaffolding({
   const [wrongIdx, setWrongIdx] = useState<number | null>(null);
   const [shakingIdx, setShakingIdx] = useState<number | null>(null);
   const [conceptualRevisions, setConceptualRevisions] = useState(0);
+  const [hintedSteps, setHintedSteps] = useState<number[]>([]);
+  const [stepAnnouncement, setStepAnnouncement] = useState('');
   const [finished, setFinished] = useState(false);
   const [recordId, setRecordId] = useState<string | null>(null);
   const [affectiveRating, setAffectiveRating] = useState<AffectiveRating>(null);
   const [studentNote, setStudentNote] = useState('');
+  const [studentExplanation, setStudentExplanation] = useState('');
   const startedAtRef = useRef<number>(Date.now());
+  const stepQuestionRef = useRef<HTMLParagraphElement>(null);
 
   const anchors = MODULE_ANCHORS[module];
+  const reflectionQuestion = LEVEL_ONE_REFLECTION_PROMPTS[module];
 
   const resetStage = () => {
     setRun(null);
@@ -516,10 +543,13 @@ export function LevelOneScaffolding({
     setWrongIdx(null);
     setShakingIdx(null);
     setConceptualRevisions(0);
+    setHintedSteps([]);
+    setStepAnnouncement('');
     setFinished(false);
     setRecordId(null);
     setAffectiveRating(null);
     setStudentNote('');
+    setStudentExplanation('');
     setError(null);
   };
 
@@ -639,10 +669,13 @@ export function LevelOneScaffolding({
     if (optIndex === step.correctIndex) {
       setWrongIdx(null);
       setStepSolved(true);
+      setStepAnnouncement(`Resposta correta na etapa ${currentStep + 1}. ${step.explanation}`);
     } else {
       setConceptualRevisions((c) => c + 1);
+      setHintedSteps((prev) => (prev.includes(currentStep) ? prev : [...prev, currentStep]));
       setWrongIdx(optIndex);
       setShakingIdx(optIndex);
+      setStepAnnouncement(`Revise a etapa ${currentStep + 1}. Dica: ${step.hint}`);
       window.setTimeout(() => setShakingIdx(null), 380);
     }
   };
@@ -656,8 +689,13 @@ export function LevelOneScaffolding({
 
     if (currentStep + 1 < run.steps.length) {
       setCurrentStep(currentStep + 1);
+      setStepAnnouncement(`Avançou para a etapa ${currentStep + 2} de ${run.steps.length}.`);
+      window.setTimeout(() => stepQuestionRef.current?.focus(), 60);
     } else {
       setFinished(true);
+      const hintsActuallyShown = hintedSteps.length;
+      const firstTrySteps = Math.max(0, run.steps.length - hintsActuallyShown);
+      setStepAnnouncement('Conclusão construída! Todas as etapas conceituais foram validadas.');
       const durationSeconds = Math.max(
         1,
         Math.round((Date.now() - startedAtRef.current) / 1000)
@@ -670,12 +708,14 @@ export function LevelOneScaffolding({
         activityTitle: 'Andaime Completo (Conceitual)',
         inputSummary: run.inputSummary,
         resultSummary: run.resultSummary,
-        attempts: 1 + conceptualRevisions,
+        attempts: run.steps.length + conceptualRevisions,
         errorCategories: [],
-        hintsViewed: run.steps.length,
+        hintsViewed: hintsActuallyShown,
         checkpointsPassed: run.steps.length,
         conceptualRevisions,
+        firstTrySteps,
         durationSeconds,
+        outcome: 'resolvido',
       });
       setRecordId(id);
     }
@@ -733,7 +773,17 @@ export function LevelOneScaffolding({
           </div>
         </div>
 
-        {/* Dynamic Inputs */}
+        {/* Dynamic Inputs (hidden during classroom collectionMode to prevent bypassing fading) */}
+        {collectionMode ? (
+          <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3.5 space-y-1">
+            <p className="text-xs font-semibold text-slate-700">Modo Coleta ativo</p>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Use os três exemplos-âncora acima para estudar os passos conceituais. A entrada livre
+              fica temporariamente pausada durante a atividade avaliativa em sala.
+            </p>
+          </div>
+        ) : (
+          <>
         {module === 'like-terms' && (
           <div className="space-y-2">
             <label htmlFor="lt-input" className="block text-sm font-medium text-slate-700">
@@ -870,6 +920,8 @@ export function LevelOneScaffolding({
           <p className="text-xs font-medium text-slate-500">Teclado algébrico auxiliar</p>
           <MathKeypad onInsert={handleInsertToken} onBackspace={handleBackspace} />
         </div>
+          </>
+        )}
 
         {error && (
           <div
@@ -888,14 +940,16 @@ export function LevelOneScaffolding({
             <Play className="w-4 h-4 shrink-0" aria-hidden="true" />
             Iniciar Andaime
           </button>
-          <button
-            type="button"
-            onClick={handleExample}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-sm font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1B4F72]"
-          >
-            <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
-            Outro exemplo
-          </button>
+          {!collectionMode && (
+            <button
+              type="button"
+              onClick={handleExample}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-sm font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1B4F72]"
+            >
+              <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
+              Outro exemplo
+            </button>
+          )}
         </div>
       </form>
 
@@ -963,6 +1017,10 @@ export function LevelOneScaffolding({
               </div>
             )}
 
+            <p role="status" aria-live="polite" className="sr-only">
+              {stepAnnouncement}
+            </p>
+
             {/* Current active conceptual question */}
             {!finished && (
               <div className="rounded-xl border border-[#2874A6]/35 bg-[#F8FBFE] p-5 space-y-4 animate-step">
@@ -970,7 +1028,11 @@ export function LevelOneScaffolding({
                   <p className="text-xs font-semibold text-[#1B4F72]">
                     {run.steps[currentStep].title}
                   </p>
-                  <p className="mt-1.5 text-base font-semibold text-slate-900 leading-snug">
+                  <p
+                    ref={stepQuestionRef}
+                    tabIndex={-1}
+                    className="mt-1.5 text-base font-semibold text-slate-900 leading-snug focus:outline-none"
+                  >
                     {run.steps[currentStep].question}
                   </p>
                 </div>
@@ -1003,7 +1065,10 @@ export function LevelOneScaffolding({
 
                 {/* Empathetic cognitive hint on wrong choice */}
                 {wrongIdx !== null && !stepSolved && (
-                  <div className="rounded-lg bg-amber-50 border border-amber-200 p-3.5 flex items-start gap-2.5 animate-step">
+                  <div
+                    role="alert"
+                    className="rounded-lg bg-amber-50 border border-amber-200 p-3.5 flex items-start gap-2.5 animate-step"
+                  >
                     <Lightbulb
                       className="w-4 h-4 text-amber-700 shrink-0 mt-0.5"
                       aria-hidden="true"
@@ -1067,6 +1132,17 @@ export function LevelOneScaffolding({
                     {run.openExpressionNote}
                   </p>
                 )}
+
+                <ReflectionPromptBox
+                  question={reflectionQuestion}
+                  savedValue={studentExplanation}
+                  onSave={(explanation) => {
+                    setStudentExplanation(explanation);
+                    if (recordId && onUpdateReflection) {
+                      onUpdateReflection(recordId, reflectionQuestion, explanation);
+                    }
+                  }}
+                />
 
                 <FeedbackBar
                   rating={affectiveRating}

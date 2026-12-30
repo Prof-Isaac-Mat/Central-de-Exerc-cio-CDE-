@@ -785,7 +785,56 @@ export function diagnosePolynomialError(
     }
   }
 
-  // 5. Same literal structure, arithmetic/sign slip on coefficients
+  // 5. Division-specific checks (monomial & long division bracket)
+  if (context.operation === 'div') {
+    const maxExpectedExp = Math.max(0, ...expectedTerms.map((t) => t.exp));
+    const maxStudentExp = Math.max(0, ...studentTerms.map((t) => t.exp));
+    if (maxStudentExp !== maxExpectedExp) {
+      return {
+        category: 'erro_expoente_divisao',
+        title: 'Desvio de rota: expoentes na divisão',
+        cognitiveMessage:
+          'Na divisão de potências de mesma base, subtraímos o expoente do divisor do expoente do dividendo (ex.: x³ ÷ x¹ = x²). Revise o grau do quociente no caderno.',
+        affectiveMessage:
+          'Bom esforço na divisão — conferir a subtração dos expoentes costuma destravar o restante da conta!',
+      };
+    }
+
+    const sameStructureDiv =
+      studentKeys.size === expectedKeys.size &&
+      Array.from(studentKeys).every((k) => expectedKeys.has(k));
+
+    if (sameStructureDiv) {
+      let isLongDivision = false;
+      if (context.polyB) {
+        try {
+          isLongDivision = parseRawTerms(context.polyB).length > 1;
+        } catch {
+          isLongDivision = false;
+        }
+      }
+      const hasOppositeSign = Array.from(expectedKeys).some((k) => {
+        const sc = studentMap.get(k) || 0;
+        const ec = expectedMap.get(k) || 0;
+        return Math.abs(sc - ec) > 1e-4 && Math.abs(sc + ec) < 1e-4;
+      });
+      if (isLongDivision || hasOppositeSign) {
+        return {
+          category: 'erro_sinal_chave_divisao',
+          title: isLongDivision
+            ? 'Desvio de rota: sinal ao subtrair na chave'
+            : 'Desvio de rota: jogo de sinais na divisão',
+          cognitiveMessage: isLongDivision
+            ? 'Os expoentes estão certos! Revise o jogo de sinais ao multiplicar o termo do quociente pelo divisor e inverter o sinal para subtrair na chave.'
+            : 'Os expoentes estão corretos! Confira apenas a regra de sinais entre os coeficientes ao dividir cada termo.',
+          affectiveMessage:
+            'Você acertou a estrutura do quociente — basta revisar os sinais no caderno para chegar lá!',
+        };
+      }
+    }
+  }
+
+  // 6. Same literal structure, arithmetic/sign slip on coefficients
   const sameStructure =
     studentKeys.size === expectedKeys.size &&
     Array.from(studentKeys).every((k) => expectedKeys.has(k));
@@ -827,6 +876,8 @@ export const ERROR_CATEGORY_LABELS: Record<ErrorCategory, string> = {
   erro_sinal_subtracao: 'Jogo de sinais na subtração',
   erro_expoente_multiplicacao: 'Expoente na multiplicação',
   distributiva_incompleta: 'Distributiva incompleta',
+  erro_expoente_divisao: 'Expoente na divisão',
+  erro_sinal_chave_divisao: 'Sinal na divisão / método da chave',
   erro_aritmetico_coeficiente: 'Cálculo de coeficiente/sinal',
   sintaxe_invalida: 'Digitação/sintaxe',
 };

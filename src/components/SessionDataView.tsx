@@ -71,16 +71,22 @@ export function SessionDataView({ records, onClearRecords }: SessionDataViewProp
       'Módulo',
       'Nível de Esvanecimento (Fading)',
       'Atividade',
+      'Desfecho',
       'Expressão / Entrada',
-      'Resultado',
+      'Resultado Esperado',
       'Tentativas',
+      'Respostas Incorretas Digitadas',
       'Desvios Diagnosticados',
+      'Transições Contingentes',
       'Etapas de Dica Abertas',
       'Checkpoints Concluídos',
       'Revisões Conceituais (Nível 1)',
+      'Etapas Certas de 1ª (Nível 1)',
       'Tempo (s)',
       'Autoavaliação Afetiva',
       'Anotação do Estudante',
+      'Pergunta Reflexiva',
+      'Explicação do Estudante',
     ];
 
     const rows = filtered.map((r) => [
@@ -89,18 +95,26 @@ export function SessionDataView({ records, onClearRecords }: SessionDataViewProp
       r.moduleLabel,
       fadingLabel(r.fadingLevel),
       r.activityTitle,
+      r.outcome === 'nao_concluido' ? 'Não concluído (saiu/trocou)' : 'Resolvido',
       r.inputSummary,
       r.resultSummary,
       String(r.attempts),
+      r.wrongInputs && r.wrongInputs.length > 0 ? r.wrongInputs.join(' | ') : '',
       r.errorCategories.length > 0
         ? r.errorCategories.map((c) => ERROR_CATEGORY_LABELS[c]).join(' | ')
         : 'Sem desvios',
+      r.contingencyEvents && r.contingencyEvents.length > 0
+        ? r.contingencyEvents.join(' | ')
+        : '',
       String(r.hintsViewed),
       String(r.checkpointsPassed),
       String(r.conceptualRevisions),
+      r.firstTrySteps !== undefined ? String(r.firstTrySteps) : '',
       String(r.durationSeconds),
       affectiveLabel(r.affectiveRating),
       r.studentNote || '',
+      r.reflectionQuestion || '',
+      r.studentExplanation || '',
     ]);
 
     const csvContent =
@@ -287,12 +301,20 @@ export function SessionDataView({ records, onClearRecords }: SessionDataViewProp
                     </td>
                     <td className="py-3.5 px-4 text-xs text-slate-600 tabular-nums space-y-1">
                       <p className="whitespace-nowrap">
+                        {rec.outcome === 'nao_concluido' && (
+                          <span className="font-semibold text-amber-800 mr-1.5">
+                            [Não concluído]
+                          </span>
+                        )}
                         {rec.attempts} {rec.attempts === 1 ? 'tentativa' : 'tentativas'} ·{' '}
                         {rec.durationSeconds}s
                       </p>
                       {rec.fadingLevel === 'level-1' ? (
                         <p className="text-slate-500">
-                          Revisões conceituais: {rec.conceptualRevisions}
+                          Revisões: {rec.conceptualRevisions} · Dicas exibidas: {rec.hintsViewed}
+                          {rec.firstTrySteps !== undefined
+                            ? ` · De 1ª: ${rec.firstTrySteps}`
+                            : ''}
                         </p>
                       ) : (
                         <p className="text-slate-500 whitespace-nowrap">
@@ -302,6 +324,16 @@ export function SessionDataView({ records, onClearRecords }: SessionDataViewProp
                       {rec.errorCategories.length > 0 && (
                         <p className="text-amber-800 font-medium leading-snug">
                           {rec.errorCategories.map((c) => ERROR_CATEGORY_LABELS[c]).join(' · ')}
+                        </p>
+                      )}
+                      {rec.wrongInputs && rec.wrongInputs.length > 0 && (
+                        <p className="font-mono text-[11px] text-slate-500 break-words">
+                          Entradas erradas: {rec.wrongInputs.join(' | ')}
+                        </p>
+                      )}
+                      {rec.contingencyEvents && rec.contingencyEvents.length > 0 && (
+                        <p className="text-[11px] text-[#1B4F72] font-medium">
+                          Contingência: {rec.contingencyEvents.join(' · ')}
                         </p>
                       )}
                     </td>
@@ -330,6 +362,12 @@ export function SessionDataView({ records, onClearRecords }: SessionDataViewProp
                       {rec.studentNote && (
                         <p className="text-xs text-slate-600 mt-1 max-w-xs leading-relaxed">
                           “{rec.studentNote}”
+                        </p>
+                      )}
+                      {rec.studentExplanation && (
+                        <p className="text-xs text-[#154360] mt-1.5 max-w-xs leading-relaxed bg-[#F8FBFE] border border-[#2874A6]/20 rounded-md px-2 py-1">
+                          <span className="font-semibold">Explicação: </span>
+                          {rec.studentExplanation}
                         </p>
                       )}
                     </td>

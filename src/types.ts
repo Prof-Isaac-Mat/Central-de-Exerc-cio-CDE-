@@ -13,6 +13,8 @@ export type ErrorCategory =
   | 'erro_sinal_subtracao'
   | 'erro_expoente_multiplicacao'
   | 'distributiva_incompleta'
+  | 'erro_expoente_divisao'
+  | 'erro_sinal_chave_divisao'
   | 'erro_aritmetico_coeficiente'
   | 'sintaxe_invalida';
 
@@ -33,9 +35,15 @@ export interface SessionRecord {
   hintsViewed: number;
   checkpointsPassed: number;
   conceptualRevisions: number;
+  firstTrySteps?: number;
   durationSeconds: number;
   affectiveRating: AffectiveRating;
   studentNote?: string;
+  reflectionQuestion?: string;
+  studentExplanation?: string;
+  outcome?: 'resolvido' | 'nao_concluido';
+  wrongInputs?: string[];
+  contingencyEvents?: string[];
 }
 
 export interface PolyTerm {
@@ -156,6 +164,13 @@ export type ExerciseDiagram =
   | {
       type: 'polygon-perimeter';
       caption: string;
+      /** Optional custom vertices [topLeft, topRight, bottomRight, bottomLeft] in 460x216 SVG coords */
+      vertices?: [
+        [number, number],
+        [number, number],
+        [number, number],
+        [number, number],
+      ];
       sides: {
         position: 'top' | 'right' | 'bottom' | 'left';
         label: string;
@@ -185,6 +200,8 @@ export type ExerciseDiagram =
       totalArea: string;
       knownSide: string;
       firstStepHint: string;
+      /** Approximate horizontal fraction (0..1) for the Level 2 dashed partition line */
+      splitRatio?: number;
     };
 
 export interface PolyExercise {

@@ -25,6 +25,7 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 const STORAGE_KEY = 'central-exercicios-polinomios-v3';
 const PARTICIPANT_KEY = 'central-exercicios-participante-v1';
 const PROGRESS_KEY = 'central-exercicios-progresso-v1';
+const COLLECTION_MODE_KEY = 'central-exercicios-modo-coleta-v1';
 
 interface ModuleMeta {
   id: PolyModuleId;
@@ -134,6 +135,14 @@ export default function App() {
   const [progressMap, setProgressMap] = useState<Record<string, string[]>>(() =>
     loadProgressMap()
   );
+  const [collectionMode, setCollectionMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(COLLECTION_MODE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [codeWarning, setCodeWarning] = useState(false);
 
   const progressBucketKey = participantCode.trim() || '__anon__';
   const currentCompletedIds = useMemo(
@@ -164,6 +173,14 @@ export default function App() {
       // Ignore storage errors gracefully
     }
   }, [progressMap]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(COLLECTION_MODE_KEY, String(collectionMode));
+    } catch {
+      // Ignore storage errors gracefully
+    }
+  }, [collectionMode]);
 
   const handleMarkCompleted = (exerciseId: string) => {
     setProgressMap((prev) => {
@@ -208,16 +225,65 @@ export default function App() {
     );
   };
 
+  const handleUpdateReflection = (id: string, question: string, explanation: string) => {
+    setRecords((prev) =>
+      prev.map((rec) =>
+        rec.id === id
+          ? {
+              ...rec,
+              reflectionQuestion: question,
+              studentExplanation: explanation,
+            }
+          : rec
+      )
+    );
+  };
+
+  const handleAppendContingencyEvent = (id: string, event: string) => {
+    setRecords((prev) =>
+      prev.map((rec) => {
+        if (rec.id !== id) return rec;
+        const existing = rec.contingencyEvents || [];
+        if (existing.includes(event)) return rec;
+        return {
+          ...rec,
+          contingencyEvents: [...existing, event],
+        };
+      })
+    );
+  };
+
   const handleClearRecords = () => {
     setRecords([]);
   };
 
   const openModule = (moduleId: PolyModuleId, level: FadingLevel = 'level-1') => {
+    if (collectionMode && !participantCode.trim()) {
+      setCodeWarning(true);
+      setActiveView('home');
+      window.setTimeout(() => {
+        document.getElementById('participant-code-input')?.focus();
+      }, 40);
+      return;
+    }
+    setCodeWarning(false);
     setActiveView(moduleId);
     setFadingLevel(level);
   };
 
   const activeModuleMeta = MODULES.find((m) => m.id === activeView);
+  const activeModuleL2Ids = useMemo(() => {
+    if (!activeModuleMeta) return [];
+    return POLYNOMIAL_EXERCISES.filter(
+      (e) => e.module === activeModuleMeta.id && e.level === 'level-2'
+    ).map((e) => e.id);
+  }, [activeModuleMeta]);
+  const activeModuleL2Done = useMemo(
+    () => activeModuleL2Ids.filter((id) => currentCompletedIds.includes(id)).length,
+    [activeModuleL2Ids, currentCompletedIds]
+  );
+  const recommendsLevel3 =
+    activeModuleL2Ids.length > 0 && activeModuleL2Done >= Math.ceil(activeModuleL2Ids.length * 0.75);
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
@@ -245,7 +311,7 @@ export default function App() {
                 <button
                   key={mod.id}
                   type="button"
-                  onClick={() => setActiveView(mod.id)}
+                  onClick={() => openModule(mod.id, fadingLevel)}
                   className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1B4F72] ${
                     isActive
                       ? 'border-[#1B4F72] text-[#1B4F72]'
@@ -315,9 +381,15 @@ export default function App() {
                     Código anônimo do estudante
                   </label>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Use apenas o código fornecido pelo professor (ex.: 8A-01). Seu progresso salvo
-                    fica associado a este código.
+                    {collectionMode
+                      ? 'Modo coleta ativo: informe o código fornecido pelo professor antes de iniciar os módulos (evita misturar progressos no mesmo aparelho).'
+                      : 'Use apenas o código fornecido pelo professor (ex.: 8A-01). Seu progresso salvo fica associado a este código.'}
                   </p>
+                  {codeWarning && (
+                    <p role="alert" className="text-xs font-semibold text-amber-800 mt-1">
+                      Informe seu código de participante para começar a atividade.
+                    </p>
+                  )}
                 </div>
               </div>
               <input
@@ -325,9 +397,14 @@ export default function App() {
                 type="text"
                 maxLength={24}
                 value={participantCode}
-                onChange={(e) => setParticipantCode(e.target.value.toUpperCase())}
+                onChange={(e) => {
+                  setParticipantCode(e.target.value.toUpperCase());
+                  if (e.target.value.trim()) setCodeWarning(false);
+                }}
                 placeholder="Ex: 8A-01"
-                className="w-full sm:w-44 rounded-lg border border-slate-300 bg-slate-50 px-3.5 py-2 font-mono text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-[#1B4F72] focus:ring-2 focus:ring-sky-100"
+                className={`w-full sm:w-44 rounded-lg border px-3.5 py-2 font-mono text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-[#1B4F72] focus:ring-2 focus:ring-sky-100 ${
+                  codeWarning ? 'border-amber-500 bg-amber-50/40' : 'border-slate-300 bg-slate-50'
+                }`}
               />
             </section>
 
@@ -421,7 +498,7 @@ export default function App() {
                   <button
                     key={mod.id}
                     type="button"
-                    onClick={() => setActiveView(mod.id)}
+                    onClick={() => openModule(mod.id, fadingLevel)}
                     className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 ${
                       activeView === mod.id
                         ? 'bg-white text-[#1B4F72] shadow-xs'
@@ -491,6 +568,24 @@ export default function App() {
                       );
                     })}
                   </div>
+
+                  {fadingLevel === 'level-2' && recommendsLevel3 && (
+                    <div className="pt-1 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-[#154360] bg-[#F8FBFE] border border-[#2874A6]/25 rounded-lg px-3.5 py-2.5">
+                      <span>
+                        Critério pedagógico atingido: você já concluiu{' '}
+                        <strong className="font-mono">{activeModuleL2Done}/{activeModuleL2Ids.length}</strong>{' '}
+                        questões do Nível 2. Recomendamos avançar para o Nível 3 (a navegação segue livre).
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setFadingLevel('level-3')}
+                        className="inline-flex items-center gap-1 font-semibold text-[#1B4F72] hover:underline whitespace-nowrap shrink-0"
+                      >
+                        Ir ao Nível 3
+                        <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {fadingLevel === 'level-1' ? (
@@ -499,8 +594,10 @@ export default function App() {
                     module={activeModuleMeta.id}
                     moduleLabel={activeModuleMeta.title}
                     participantCode={participantCode}
+                    collectionMode={collectionMode}
                     onRecordCompleted={handleRecordCompleted}
                     onUpdateAffective={handleUpdateAffective}
+                    onUpdateReflection={handleUpdateReflection}
                     onAdvanceToLevel2={() => setFadingLevel('level-2')}
                   />
                 ) : (
@@ -514,6 +611,8 @@ export default function App() {
                     onMarkCompleted={handleMarkCompleted}
                     onRecordCompleted={handleRecordCompleted}
                     onUpdateAffective={handleUpdateAffective}
+                    onUpdateReflection={handleUpdateReflection}
+                    onAppendContingencyEvent={handleAppendContingencyEvent}
                     onAdvanceToLevel3={
                       fadingLevel === 'level-2' ? () => setFadingLevel('level-3') : undefined
                     }
@@ -526,7 +625,12 @@ export default function App() {
             )}
 
             {activeView === 'records' && (
-              <TeacherWorkspace records={records} onClearRecords={handleClearRecords} />
+              <TeacherWorkspace
+                records={records}
+                onClearRecords={handleClearRecords}
+                collectionMode={collectionMode}
+                onToggleCollectionMode={() => setCollectionMode((v) => !v)}
+              />
             )}
           </div>
         )}

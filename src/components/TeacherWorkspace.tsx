@@ -3,6 +3,8 @@ import type { User } from 'firebase/auth';
 import {
   AlertCircle,
   CheckCircle2,
+  Cloud,
+  CloudOff,
   Database,
   Download,
   ExternalLink,
@@ -12,8 +14,10 @@ import {
   Lock,
   LogOut,
   RefreshCw,
+  Trash2,
+  Users,
 } from 'lucide-react';
-import type { SessionRecord } from '../types';
+import type { PolyModuleId, SessionRecord } from '../types';
 import { SessionDataView } from './SessionDataView';
 import {
   appendEntryToCdeDocument,
@@ -31,21 +35,52 @@ import {
   type LinkedCdeDoc,
 } from '../services/googleDocsService';
 import {
+  ALL_MODULE_IDS,
+  deleteAllCloudSessionRecords,
+  deleteParticipantFromCloud,
+  isAuthorizedTeacher,
+  saveClassroomSettings,
+  subscribeAllParticipants,
+  subscribeCloudSessionRecords,
+  updateParticipantGrantedModules,
+  type ParticipantProfile,
+} from '../services/classroomSyncService';
+import {
   buildAppendUpdateEntry,
   buildFullResearchDocument,
 } from '../data/cdeResearchDoc';
+import { TEACHER_ADMIN_EMAIL } from '../firebase';
 
 const TEACHER_PIN_KEY = 'central-exercicios-pin-v1';
 const DEFAULT_PIN = '2026';
+
+const MODULE_SHORT_LABELS: Record<PolyModuleId, string> = {
+  'like-terms': 'M1 · Semelhantes',
+  'add-sub': 'M2 · Soma/Sub',
+  multiply: 'M3 · Multiplicação',
+  division: 'M4 · Divisão',
+};
+
+const MODULE_TINY_LABELS: Record<PolyModuleId, string> = {
+  'like-terms': 'M1',
+  'add-sub': 'M2',
+  multiply: 'M3',
+  division: 'M4',
+};
 
 interface TeacherWorkspaceProps {
   records: SessionRecord[];
   onClearRecords: () => void;
   collectionMode: boolean;
-  onToggleCollectionMode: () => void;
+  unlockedModules: PolyModuleId[];
+  cloudConnected: boolean;
+  onUpdateClassroomSettings: (
+    nextCollectionMode: boolean,
+    nextUnlockedModules: PolyModuleId[]
+  ) => void;
 }
 
-type TeacherTab = 'data' | 'docs';
+type TeacherTab = 'data' | 'classroom' | 'docs';
 type PendingMutation = 'create' | 'append' | 'replace' | null;
 
 function loadTeacherPin(): string {
@@ -56,30 +91,48 @@ function loadTeacherPin(): string {
   }
 }
 
+function formatRelativeTime(date?: Date | null): string {
+  if (!date) return '—';
+  const diffSec = Math.max(0, Math.round((Date.now() - date.getTime()) / 1000));
+  if (diffSec < 60) return 'agora há pouco';
+  if (diffSec < 3600) return `há ${Math.round(diffSec / 60)} min`;
+  return date.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+
 export function TeacherWorkspace({
   records,
   onClearRecords,
   collectionMode,
-  onToggleCollectionMode,
+  unlockedModules,
+  cloudConnected,
+  onUpdateClassroomSettings,
 }: TeacherWorkspaceProps) {
   const [savedPin, setSavedPin] = useState<string>(() => loadTeacherPin());
   const [unlocked, setUnlocked] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<TeacherTab>('data');
+  const [activeTab, setActiveTab] = useState<TeacherTab>('classroom');
 
   // PIN change controls
   const [editingPin, setEditingPin] = useState(false);
   const [newPinInput, setNewPinInput] = useState('');
   const [pinUpdatedMsg, setPinUpdatedMsg] = useState(false);
 
-  // Google Workspace Auth & Docs state (strictly real Workspace state — no fake data)
+  // Google Workspace Auth & Docs state (shared with Cloud Firestore teacher session)
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   const [needsAuth, setNeedsAuth] = useState(true);
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
+
+  // Live Cloud Classroom & Records state (teacher-only)
+  const [cloudParticipants, setCloudParticipants] = useState<ParticipantProfile[]>([]);
+  const [cloudRecords, setCloudRecords] = useState<SessionRecord[]>([]);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const [cloudNotice, setCloudNotice] = useState<string | null>(null);
+  const [isSavingSettings, setIsSavingSettings] = useState(false);
+  const [updatingParticipantCode, setUpdatingParticipantCode] = useState<string | null>(null);
 
   const [isLoadingDoc, setIsLoadingDoc] = useState(false);
   const [linkedDoc, setLinkedDoc] = useState<LinkedCdeDoc | null>(null);
@@ -91,6 +144,8 @@ export function TeacherWorkspace({
   const [pendingMutation, setPendingMutation] = useState<PendingMutation>(null);
   const [isSyncingDoc, setIsSyncingDoc] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
+
+  const teacherAuthenticated = Boolean(user && isAuthorizedTeacher());
 
   const handleWorkspaceError = (err: unknown, fallbackMessage: string) => {
     if (err instanceof Error && err.message === 'AUTH_EXPIRED') {
@@ -146,6 +201,141 @@ export function TeacherWorkspace({
     return unsubscribe;
   }, []);
 
+  // Subscribe to teacher-only live collections ONLY when unlocked AND verified as teacher
+  useEffect(() => {
+    if (!unlocked || !teacherAuthenticated) {
+      setCloudParticipants([]);
+      setCloudRecords([]);
+      setCloudError(null);
+      return;
+    }
+
+    const unsubParticipants = subscribeAllParticipants(
+      (rows) => {
+        setCloudParticipants(rows);
+        setCloudError(null);
+      },
+      (err) => {
+        setCloudError(
+          `Não foi possível carregar os códigos da turma: ${err.message.slice(0, 120)}`
+        );
+      }
+    );
+
+    const unsubRecords = subscribeCloudSessionRecords(
+      (items) => {
+        setCloudRecords(items);
+        setCloudError(null);
+      },
+      (err) => {
+        setCloudError(
+          `Não foi possível carregar os registros da nuvem: ${err.message.slice(0, 120)}`
+        );
+      }
+    );
+
+    return () => {
+      unsubParticipants();
+      unsubRecords();
+    };
+  }, [unlocked, teacherAuthenticated]);
+
+  const effectiveRecords = teacherAuthenticated ? cloudRecords : records;
+
+  const flashCloudNotice = (msg: string) => {
+    setCloudNotice(msg);
+    window.setTimeout(() => setCloudNotice(null), 3200);
+  };
+
+  const handleSaveSettings = async (
+    nextCollectionMode: boolean,
+    nextUnlockedModules: PolyModuleId[]
+  ) => {
+    onUpdateClassroomSettings(nextCollectionMode, nextUnlockedModules);
+    if (!teacherAuthenticated) {
+      flashCloudNotice('Alterado apenas neste aparelho. Entre com Google para aplicar a toda a turma.');
+      return;
+    }
+    setIsSavingSettings(true);
+    setCloudError(null);
+    try {
+      await saveClassroomSettings(nextCollectionMode, nextUnlockedModules);
+      flashCloudNotice('Configuração enviada em tempo real para todos os aparelhos!');
+    } catch (err) {
+      setCloudError(
+        err instanceof Error
+          ? err.message
+          : 'Erro ao salvar configuração da turma na nuvem.'
+      );
+    } finally {
+      setIsSavingSettings(false);
+    }
+  };
+
+  const handleToggleGlobalModule = (moduleId: PolyModuleId) => {
+    const isUnlocked = unlockedModules.includes(moduleId);
+    const next = isUnlocked
+      ? unlockedModules.filter((id) => id !== moduleId)
+      : [...unlockedModules, moduleId];
+    void handleSaveSettings(collectionMode, next);
+  };
+
+  const handleToggleStudentModule = async (
+    participant: ParticipantProfile,
+    moduleId: PolyModuleId
+  ) => {
+    if (!teacherAuthenticated) return;
+    const has = participant.grantedModules.includes(moduleId);
+    const next = has
+      ? participant.grantedModules.filter((id) => id !== moduleId)
+      : [...participant.grantedModules, moduleId];
+
+    setUpdatingParticipantCode(participant.code);
+    setCloudError(null);
+    try {
+      await updateParticipantGrantedModules(participant.code, next);
+      flashCloudNotice(
+        has
+          ? `${MODULE_TINY_LABELS[moduleId]} removido de ${participant.code}.`
+          : `${MODULE_TINY_LABELS[moduleId]} liberado para ${participant.code}!`
+      );
+    } catch (err) {
+      setCloudError(
+        err instanceof Error ? err.message : 'Erro ao atualizar liberação individual.'
+      );
+    } finally {
+      setUpdatingParticipantCode(null);
+    }
+  };
+
+  const handleDeleteParticipant = async (code: string) => {
+    if (!teacherAuthenticated) return;
+    setCloudError(null);
+    try {
+      await deleteParticipantFromCloud(code);
+      flashCloudNotice(`Código ${code} removido da lista.`);
+    } catch (err) {
+      setCloudError(err instanceof Error ? err.message : 'Erro ao remover código.');
+    }
+  };
+
+  const handleClearEffectiveRecords = async () => {
+    if (teacherAuthenticated) {
+      setCloudError(null);
+      try {
+        await deleteAllCloudSessionRecords(cloudRecords.map((r) => r.id));
+        onClearRecords();
+        flashCloudNotice('Registros da nuvem e deste aparelho foram limpos.');
+      } catch (err) {
+        setCloudError(
+          err instanceof Error ? err.message : 'Erro ao limpar registros na nuvem.'
+        );
+      }
+    } else {
+      onClearRecords();
+    }
+  };
+
   const handleUnlock = (e: React.FormEvent) => {
     e.preventDefault();
     if (pinInput.trim() === savedPin) {
@@ -177,6 +367,7 @@ export function TeacherWorkspace({
     setIsLoggingIn(true);
     setAuthNotice(null);
     setDocError(null);
+    setCloudError(null);
     setApiActivationUrl(null);
     try {
       const result = await signInWithGoogleWorkspace();
@@ -202,6 +393,8 @@ export function TeacherWorkspace({
     setDocSuccess(null);
     setDocError(null);
     setApiActivationUrl(null);
+    setCloudParticipants([]);
+    setCloudRecords([]);
   };
 
   const handleLinkExistingDoc = async (e: React.FormEvent) => {
@@ -238,13 +431,13 @@ export function TeacherWorkspace({
 
     try {
       if (action === 'create') {
-        const body = buildFullResearchDocument(customNote, records);
+        const body = buildFullResearchDocument(customNote, effectiveRecords);
         const created = await createCdeDocument(token, body);
         setLinkedDoc(created);
         setCustomNote('');
         setDocSuccess(`Documento "${CDE_DOC_TITLE}" criado com sucesso no seu Google Docs!`);
       } else if (action === 'append' && linkedDoc) {
-        const entry = buildAppendUpdateEntry(customNote, records);
+        const entry = buildAppendUpdateEntry(customNote, effectiveRecords);
         await appendEntryToCdeDocument(token, linkedDoc.id, entry);
         const updated = { ...linkedDoc, modifiedTime: new Date().toISOString() };
         setLinkedDoc(updated);
@@ -252,7 +445,7 @@ export function TeacherWorkspace({
         setCustomNote('');
         setDocSuccess(`Novo registro acrescentado ao final de "${linkedDoc.name}".`);
       } else if (action === 'replace' && linkedDoc) {
-        const fullBody = buildFullResearchDocument(customNote, records);
+        const fullBody = buildFullResearchDocument(customNote, effectiveRecords);
         await replaceFullCdeDocument(token, linkedDoc.id, fullBody);
         const updated = { ...linkedDoc, modifiedTime: new Date().toISOString() };
         setLinkedDoc(updated);
@@ -270,7 +463,7 @@ export function TeacherWorkspace({
   };
 
   const handleDownloadLocalMarkdown = () => {
-    const content = buildFullResearchDocument(customNote, records);
+    const content = buildFullResearchDocument(customNote, effectiveRecords);
     const blob = new Blob([content], { type: 'text/markdown;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -283,7 +476,6 @@ export function TeacherWorkspace({
     URL.revokeObjectURL(url);
   };
 
-  // Locked Teacher Gate (keeps 8th-grade students away from research logs & settings)
   if (!unlocked) {
     return (
       <section className="max-w-md mx-auto bg-white border border-slate-200 rounded-xl p-6 sm:p-8 space-y-5">
@@ -293,8 +485,8 @@ export function TeacherWorkspace({
           </div>
           <h1 className="text-xl font-bold text-slate-900">Área do Professor e Pesquisador</h1>
           <p className="text-sm text-slate-600 leading-relaxed">
-            Acesso restrito para consultar dados das sessões, exportar planilhas CSV e sincronizar o
-            diário da dissertação no Google Docs.
+            Acesso restrito para controlar a turma ao vivo, liberar módulos, exportar planilhas CSV
+            e sincronizar o diário da dissertação no Google Docs.
           </p>
         </div>
 
@@ -334,13 +526,28 @@ export function TeacherWorkspace({
     );
   }
 
-  const previewText = buildFullResearchDocument(customNote, records);
+  const previewText = buildFullResearchDocument(customNote, effectiveRecords);
 
   return (
     <div className="space-y-6">
       {/* Top Teacher Toolbar */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div role="tablist" aria-label="Seções da área do professor" className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'classroom'}
+            onClick={() => setActiveTab('classroom')}
+            className={`inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
+              activeTab === 'classroom'
+                ? 'bg-[#1B4F72] text-white'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <Users className="w-4 h-4 shrink-0" aria-hidden="true" />
+            Turma e Liberações ({cloudParticipants.length})
+          </button>
+
           <button
             type="button"
             role="tab"
@@ -353,7 +560,7 @@ export function TeacherWorkspace({
             }`}
           >
             <Database className="w-4 h-4 shrink-0" aria-hidden="true" />
-            Dados da Sessão ({records.length})
+            Dados da Sessão ({effectiveRecords.length})
           </button>
 
           <button
@@ -376,13 +583,14 @@ export function TeacherWorkspace({
           <button
             type="button"
             aria-pressed={collectionMode}
-            onClick={onToggleCollectionMode}
+            disabled={isSavingSettings}
+            onClick={() => void handleSaveSettings(!collectionMode, unlockedModules)}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
               collectionMode
                 ? 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'
                 : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
             }`}
-            title="Quando ativo, oculta a entrada livre do Nível 1 para preservar apenas os 3 exemplos-âncora durante a coleta em sala."
+            title="Quando ativo, exige código anônimo, controla módulos liberados e exige verificação para pular de nível."
           >
             Modo coleta: {collectionMode ? 'Ativo' : 'Desativado'}
           </button>
@@ -404,6 +612,100 @@ export function TeacherWorkspace({
           </button>
         </div>
       </div>
+
+      {/* Shared Google Account / Cloud Auth Bar */}
+      {!isCheckingAuth && (
+        <div
+          className={`rounded-xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${
+            teacherAuthenticated
+              ? 'bg-emerald-50/60 border-emerald-200'
+              : 'bg-sky-50/60 border-sky-200'
+          }`}
+        >
+          <div className="flex items-start gap-2.5 text-xs sm:text-sm">
+            {teacherAuthenticated ? (
+              <Cloud className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
+            ) : (
+              <CloudOff className="w-4 h-4 text-[#1B4F72] shrink-0 mt-0.5" aria-hidden="true" />
+            )}
+            <div className="space-y-0.5">
+              {teacherAuthenticated ? (
+                <p className="text-emerald-950 font-medium">
+                  Nuvem conectada como <strong>{user?.email}</strong> — recebendo dados da turma em
+                  tempo real.
+                </p>
+              ) : user && !isAuthorizedTeacher() ? (
+                <p className="text-amber-900 font-medium">
+                  Conta conectada ({user.email}) não é a conta do professor ({TEACHER_ADMIN_EMAIL}).
+                  Saia e entre com a conta autorizada.
+                </p>
+              ) : (
+                <p className="text-slate-700">
+                  <strong>Entre com sua conta Google</strong> para ver os celulares conectados,
+                  liberar módulos em tempo real e baixar o CSV completo da turma.
+                </p>
+              )}
+              {!cloudConnected && (
+                <p className="text-xs text-amber-800">
+                  Aviso: sem resposta imediata da nuvem neste aparelho; operando com cache local.
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {needsAuth ? (
+              <button
+                type="button"
+                disabled={isLoggingIn}
+                onClick={handleGoogleSignIn}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-white border border-slate-300 text-xs sm:text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+              >
+                {isLoggingIn && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+                Entrar com Google
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleGoogleSignOut}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-red-700 hover:bg-red-50 whitespace-nowrap"
+              >
+                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                Desconectar
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {authNotice && (
+        <div
+          role="alert"
+          className="rounded-lg bg-amber-50 border border-amber-200 px-4 py-2.5 text-xs text-amber-900"
+        >
+          {authNotice}
+        </div>
+      )}
+
+      {cloudError && (
+        <div
+          role="alert"
+          className="rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-xs sm:text-sm text-red-800 flex items-start gap-2"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+          <span>{cloudError}</span>
+        </div>
+      )}
+
+      {cloudNotice && (
+        <div
+          role="status"
+          className="rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs font-medium text-emerald-900 flex items-center gap-2"
+        >
+          <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
+          <span>{cloudNotice}</span>
+        </div>
+      )}
 
       {/* Optional inline PIN update panel */}
       {editingPin && (
@@ -438,12 +740,177 @@ export function TeacherWorkspace({
         </p>
       )}
 
-      {/* TAB 1: Session Data & CSV */}
-      {activeTab === 'data' && (
-        <SessionDataView records={records} onClearRecords={onClearRecords} />
+      {/* TAB 1: Live Classroom Control & Module Release */}
+      {activeTab === 'classroom' && (
+        <div className="space-y-6">
+          {/* Global Module Release */}
+          <section className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-4">
+            <div className="space-y-1">
+              <h2 className="text-lg font-bold text-slate-900">
+                Módulos liberados para toda a turma
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                Quando o <strong>Modo Coleta</strong> está ativo, os celulares dos estudantes só
+                abrem os módulos marcados abaixo (ou os que você liberar individualmente na lista).
+                Também ativa a progressão verificada entre os Níveis 1, 2 e 3.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {ALL_MODULE_IDS.map((modId) => {
+                const isOpen = unlockedModules.includes(modId);
+                return (
+                  <button
+                    key={modId}
+                    type="button"
+                    aria-pressed={isOpen}
+                    disabled={isSavingSettings}
+                    onClick={() => handleToggleGlobalModule(modId)}
+                    className={`px-4 py-3 rounded-xl border text-left transition-colors ${
+                      isOpen
+                        ? 'bg-[#1B4F72] border-[#1B4F72] text-white'
+                        : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-[#2874A6]'
+                    }`}
+                  >
+                    <p className="text-sm font-semibold">{MODULE_SHORT_LABELS[modId]}</p>
+                    <p className={`text-xs mt-1 ${isOpen ? 'text-sky-100' : 'text-slate-500'}`}>
+                      {isOpen ? 'Liberado para a turma' : 'Bloqueado'}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Live Connected Anonymous Codes */}
+          <section className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  Códigos conectados ({cloudParticipants.length})
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Use apenas códigos anônimos (ex.: <span className="font-mono">8A-01</span>,{' '}
+                  <span className="font-mono">TESTE-01</span>) — sem nome completo do estudante.
+                </p>
+              </div>
+            </div>
+
+            {!teacherAuthenticated ? (
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-5 text-sm text-slate-600">
+                Entre com sua conta Google acima para visualizar os códigos conectados em tempo real
+                e liberar módulos individualmente.
+              </div>
+            ) : cloudParticipants.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-6 text-center space-y-1">
+                <p className="text-sm font-semibold text-slate-700">
+                  Nenhum código conectado ainda
+                </p>
+                <p className="text-xs text-slate-500">
+                  Abra a CDE no seu celular, digite um código de teste (ex.:{' '}
+                  <span className="font-mono">TESTE-01</span>) e toque em{' '}
+                  <strong>Conectar</strong>. Ele aparecerá aqui na hora.
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-slate-500 text-xs">
+                      <th className="py-2.5 pr-4 font-semibold">Código</th>
+                      <th className="py-2.5 px-3 font-semibold">Último acesso</th>
+                      <th className="py-2.5 px-3 font-semibold">Progresso</th>
+                      <th className="py-2.5 px-3 font-semibold">Liberação individual</th>
+                      <th className="py-2.5 pl-3 text-right font-semibold">Ação</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {cloudParticipants.map((p) => {
+                      const busy = updatingParticipantCode === p.code;
+                      return (
+                        <tr key={p.code} className="hover:bg-slate-50/70">
+                          <td className="py-3 pr-4 font-mono font-bold text-slate-900 whitespace-nowrap">
+                            {p.code}
+                          </td>
+                          <td className="py-3 px-3 text-slate-600 whitespace-nowrap">
+                            {formatRelativeTime(p.lastSeenAt)}
+                          </td>
+                          <td className="py-3 px-3 text-slate-700 whitespace-nowrap">
+                            <span className="font-mono">{p.completedExerciseIds.length}/32</span>{' '}
+                            <span className="text-xs text-slate-400">
+                              · N1: {p.level1CompletedModules.length}/4 · N3:{" "}
+                              {p.level3UnlockedModules.length}/4
+                            </span>
+                          </td>
+                          <td className="py-3 px-3">
+                            <div className="flex flex-wrap gap-1.5">
+                              {ALL_MODULE_IDS.map((modId) => {
+                                const granted = p.grantedModules.includes(modId);
+                                const globalOpen = unlockedModules.includes(modId);
+                                return (
+                                  <button
+                                    key={modId}
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void handleToggleStudentModule(p, modId)}
+                                    title={
+                                      globalOpen
+                                        ? `${MODULE_SHORT_LABELS[modId]} já está liberado para toda a turma`
+                                        : granted
+                                          ? `Remover liberação individual de ${MODULE_SHORT_LABELS[modId]}`
+                                          : `Liberar ${MODULE_SHORT_LABELS[modId]} só para ${p.code}`
+                                    }
+                                    className={`px-2 py-1 rounded text-[11px] font-semibold border transition-colors ${
+                                      granted
+                                        ? 'bg-emerald-600 border-emerald-600 text-white'
+                                        : globalOpen
+                                          ? 'bg-sky-50 border-sky-200 text-[#1B4F72]'
+                                          : 'bg-white border-slate-200 text-slate-500 hover:border-[#2874A6]'
+                                    }`}
+                                  >
+                                    {MODULE_TINY_LABELS[modId]}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </td>
+                          <td className="py-3 pl-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteParticipant(p.code)}
+                              className="inline-flex items-center p-1.5 text-slate-400 hover:text-red-700 rounded hover:bg-red-50"
+                              aria-label={`Remover código ${p.code}`}
+                            >
+                              <Trash2 className="w-4 h-4" aria-hidden="true" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
       )}
 
-      {/* TAB 2: Google Docs Research Diary ("Desenvolvimento da CDE") */}
+      {/* TAB 2: Session Data & CSV */}
+      {activeTab === 'data' && (
+        <div className="space-y-3">
+          <p className="text-xs text-slate-500 px-1">
+            {teacherAuthenticated
+              ? 'Exibindo os registros sincronizados na nuvem de todos os aparelhos conectados.'
+              : 'Exibindo apenas os registros locais deste aparelho. Entre com Google para ver a turma toda.'}
+          </p>
+          <SessionDataView
+            records={effectiveRecords}
+            onClearRecords={() => void handleClearEffectiveRecords()}
+          />
+        </div>
+      )}
+
+      {/* TAB 3: Google Docs Research Diary ("Desenvolvimento da CDE") */}
       {activeTab === 'docs' && (
         <section className="bg-white border border-slate-200 rounded-xl p-5 sm:p-7 space-y-6">
           <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4 pb-5 border-b border-slate-200">
@@ -467,7 +934,6 @@ export function TeacherWorkspace({
             </button>
           </div>
 
-          {/* Auth Loading */}
           {isCheckingAuth && (
             <div className="py-10 flex items-center justify-center gap-2.5 text-sm text-slate-500">
               <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
@@ -475,7 +941,6 @@ export function TeacherWorkspace({
             </div>
           )}
 
-          {/* Signed-Out Connect Screen (Official-style Sign in with Google button) */}
           {!isCheckingAuth && needsAuth && (
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-6 sm:p-8 flex flex-col items-start gap-4 max-w-xl">
               <div className="space-y-1.5">
@@ -483,58 +948,24 @@ export function TeacherWorkspace({
                   Conectar ao Google Docs e Google Drive
                 </h3>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  Ao entrar com sua conta Google, você poderá criar e atualizar o documento{' '}
-                  <strong className="text-slate-900">“{CDE_DOC_TITLE}”</strong> diretamente no seu
-                  Drive sempre que concluirmos uma nova etapa de desenvolvimento.
+                  Ao entrar com sua conta Google acima, você também poderá criar e atualizar o
+                  documento <strong className="text-slate-900">“{CDE_DOC_TITLE}”</strong> diretamente
+                  no seu Drive.
                 </p>
               </div>
-
-              {authNotice && (
-                <div
-                  role="alert"
-                  className="w-full rounded-lg bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900"
-                >
-                  {authNotice}
-                </div>
-              )}
-
               <button
                 type="button"
                 disabled={isLoggingIn}
                 onClick={handleGoogleSignIn}
-                className="inline-flex items-center gap-3 px-4 py-2.5 rounded-lg bg-white border border-slate-300 shadow-xs hover:bg-slate-50 text-sm font-medium text-slate-800 disabled:opacity-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1B4F72]"
+                className="inline-flex items-center gap-3 px-4 py-2.5 rounded-lg bg-white border border-slate-300 shadow-xs hover:bg-slate-50 text-sm font-medium text-slate-800 disabled:opacity-50 transition-colors"
               >
-                <svg
-                  className="w-5 h-5 shrink-0"
-                  viewBox="0 0 48 48"
-                  aria-hidden="true"
-                >
-                  <path
-                    fill="#EA4335"
-                    d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
-                  />
-                  <path
-                    fill="#4285F4"
-                    d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
-                  />
-                </svg>
                 <span>{isLoggingIn ? 'Conectando...' : 'Entrar com Google'}</span>
               </button>
             </div>
           )}
 
-          {/* Signed-In Workspace Controls */}
           {!isCheckingAuth && !needsAuth && user && (
             <div className="space-y-5">
-              {/* Connected Account Bar */}
               <div className="rounded-lg bg-slate-50 border border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
                 <div className="text-xs sm:text-sm text-slate-700">
                   Conectado como{' '}
@@ -545,31 +976,20 @@ export function TeacherWorkspace({
                     <span className="text-slate-500"> ({user.email})</span>
                   )}
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={isLoadingDoc}
-                    onClick={() => token && void fetchDocStatus(token)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                  >
-                    <RefreshCw
-                      className={`w-3.5 h-3.5 ${isLoadingDoc ? 'animate-spin' : ''}`}
-                      aria-hidden="true"
-                    />
-                    Atualizar status
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleGoogleSignOut}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-red-700 hover:bg-red-50"
-                  >
-                    <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                    Desconectar
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  disabled={isLoadingDoc}
+                  onClick={() => token && void fetchDocStatus(token)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${isLoadingDoc ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  Atualizar status
+                </button>
               </div>
 
-              {/* Document Status */}
               {isLoadingDoc ? (
                 <div className="rounded-xl border border-slate-200 p-5 flex items-center gap-3 text-sm text-slate-600">
                   <Loader2 className="w-4 h-4 animate-spin text-[#1B4F72]" aria-hidden="true" />
@@ -642,7 +1062,6 @@ export function TeacherWorkspace({
                 </div>
               )}
 
-              {/* Custom Note Input */}
               <div className="space-y-2">
                 <label
                   htmlFor="researcher-note-input"
@@ -655,12 +1074,11 @@ export function TeacherWorkspace({
                   rows={3}
                   value={customNote}
                   onChange={(e) => setCustomNote(e.target.value)}
-                  placeholder="Ex: Testei a Questão 4 visual com um colega professor; decidimos manter a divisão começando por monômio e avançando para o método da chave."
+                  placeholder="Ex: Ativamos o banco de dados na nuvem e a liberação de módulos pela Área do Professor; testando com meu celular como aluno."
                   className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#1B4F72] focus:ring-2 focus:ring-sky-100"
                 />
               </div>
 
-              {/* Explicit Confirmation Dialog before any Google Docs mutation */}
               {pendingMutation && (
                 <div
                   role="alertdialog"
@@ -673,13 +1091,6 @@ export function TeacherWorkspace({
                       : pendingMutation === 'append'
                         ? `Acrescentar um novo registro datado ao final de "${CDE_DOC_TITLE}"?`
                         : `Substituir o conteúdo de "${CDE_DOC_TITLE}" pelo panorama completo atualizado?`}
-                  </p>
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    {pendingMutation === 'create'
-                      ? 'Um novo Google Docs será criado na sua conta com o registro estruturado da fundamentação, módulos, fading, diagnóstico de desvios e tarefas.'
-                      : pendingMutation === 'append'
-                        ? 'O texto anterior do documento será preservado intacto e o resumo desta atualização será inserido ao final.'
-                        : 'Atenção: esta ação reescreve o corpo do documento com a fotografia completa atual da CDE (substituindo edições manuais anteriores no arquivo).'}
                   </p>
                   <div className="flex flex-wrap items-center gap-2.5 pt-1">
                     <button
@@ -709,20 +1120,15 @@ export function TeacherWorkspace({
                   <div className="space-y-2">
                     <p>{docError}</p>
                     {apiActivationUrl && (
-                      <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
-                        <a
-                          href={apiActivationUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#1B4F72] text-white hover:bg-[#154360] transition-colors whitespace-nowrap"
-                        >
-                          Ativar no Google Cloud
-                          <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                        </a>
-                        <span className="text-xs text-red-700">
-                          Após clicar em “Ativar”, aguarde alguns segundos e tente novamente.
-                        </span>
-                      </div>
+                      <a
+                        href={apiActivationUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#1B4F72] text-white hover:bg-[#154360]"
+                      >
+                        Ativar no Google Cloud
+                        <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                      </a>
                     )}
                   </div>
                 </div>
@@ -738,14 +1144,13 @@ export function TeacherWorkspace({
                 </div>
               )}
 
-              {/* Action Buttons */}
               <div className="flex flex-wrap items-center gap-3">
                 {!linkedDoc ? (
                   <button
                     type="button"
                     disabled={isSyncingDoc || isLoadingDoc}
                     onClick={() => setPendingMutation('create')}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold rounded-lg bg-[#1B4F72] text-white hover:bg-[#154360] disabled:opacity-50 transition-colors"
+                    className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold rounded-lg bg-[#1B4F72] text-white hover:bg-[#154360] disabled:opacity-50"
                   >
                     {isSyncingDoc && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
                     Criar documento “{CDE_DOC_TITLE}”
@@ -756,18 +1161,15 @@ export function TeacherWorkspace({
                       type="button"
                       disabled={isSyncingDoc || isLoadingDoc}
                       onClick={() => setPendingMutation('append')}
-                      className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-lg bg-[#1B4F72] text-white hover:bg-[#154360] disabled:opacity-50 transition-colors"
+                      className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-lg bg-[#1B4F72] text-white hover:bg-[#154360] disabled:opacity-50"
                     >
-                      {isSyncingDoc && (
-                        <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                      )}
                       Acrescentar atualização de hoje
                     </button>
                     <button
                       type="button"
                       disabled={isSyncingDoc || isLoadingDoc}
                       onClick={() => setPendingMutation('replace')}
-                      className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 disabled:opacity-50 transition-colors"
+                      className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 disabled:opacity-50"
                     >
                       Atualizar documento completo
                     </button>
@@ -777,7 +1179,7 @@ export function TeacherWorkspace({
                 <button
                   type="button"
                   onClick={() => setShowPreview((v) => !v)}
-                  className="px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-600 hover:text-[#1B4F72] transition-colors"
+                  className="px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-600 hover:text-[#1B4F72]"
                 >
                   {showPreview ? 'Ocultar prévia do texto' : 'Ver prévia do texto'}
                 </button>

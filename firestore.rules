@@ -1,0 +1,283 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isTeacher() {
+      return isSignedIn() && (
+        (
+          request.auth.token.email_verified == true &&
+          request.auth.token.email == 'isaacaguiarunimat@gmail.com'
+        ) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string &&
+        id.size() >= 1 &&
+        id.size() <= 128 &&
+        id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCodeId(code) {
+      return code is string &&
+        code.size() >= 2 &&
+        code.size() <= 24 &&
+        code.matches('^[A-Za-z0-9_\\-]+$');
+    }
+
+    function isValidModuleList(val) {
+      return val is list &&
+        val.size() <= 4 &&
+        val.hasOnly(['like-terms', 'add-sub', 'multiply', 'division']);
+    }
+
+    function isValidExerciseIdList(val) {
+      return val is list &&
+        val.size() <= 32 &&
+        (val.size() == 0 || val[0] is string);
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) ||
+        data[key] == null ||
+        (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidOptionalStringList(data, key, maxItems) {
+      return !(key in data) ||
+        (data[key] is list &&
+          data[key].size() <= maxItems &&
+          (data[key].size() == 0 || data[key][0] is string));
+    }
+
+    function isValidClassroomSettings(data) {
+      return data.keys().hasAll(['collectionMode', 'unlockedModules', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['collectionMode', 'unlockedModules', 'updatedAt', 'updatedBy']) &&
+        data.collectionMode is bool &&
+        isValidModuleList(data.unlockedModules) &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time &&
+        data.updatedBy is string &&
+        data.updatedBy.size() <= 128 &&
+        data.updatedBy == request.auth.uid;
+    }
+
+    function isValidParticipant(data) {
+      return data.keys().hasAll([
+          'code',
+          'grantedModules',
+          'level1CompletedModules',
+          'level3UnlockedModules',
+          'completedExerciseIds',
+          'createdAt',
+          'lastSeenAt'
+        ]) &&
+        data.keys().hasOnly([
+          'code',
+          'grantedModules',
+          'level1CompletedModules',
+          'level3UnlockedModules',
+          'completedExerciseIds',
+          'createdAt',
+          'lastSeenAt'
+        ]) &&
+        isValidCodeId(data.code) &&
+        isValidModuleList(data.grantedModules) &&
+        isValidModuleList(data.level1CompletedModules) &&
+        isValidModuleList(data.level3UnlockedModules) &&
+        isValidExerciseIdList(data.completedExerciseIds) &&
+        data.createdAt is timestamp &&
+        data.lastSeenAt is timestamp &&
+        data.lastSeenAt == request.time;
+    }
+
+    function isValidSessionRecord(data) {
+      return data.keys().hasAll([
+          'id',
+          'timestamp',
+          'participantCode',
+          'module',
+          'moduleLabel',
+          'fadingLevel',
+          'activityTitle',
+          'inputSummary',
+          'resultSummary',
+          'attempts',
+          'errorCategories',
+          'hintsViewed',
+          'checkpointsPassed',
+          'conceptualRevisions',
+          'durationSeconds',
+          'outcome',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'timestamp',
+          'participantCode',
+          'module',
+          'moduleLabel',
+          'fadingLevel',
+          'activityTitle',
+          'inputSummary',
+          'resultSummary',
+          'attempts',
+          'errorCategories',
+          'hintsViewed',
+          'checkpointsPassed',
+          'conceptualRevisions',
+          'firstTrySteps',
+          'durationSeconds',
+          'affectiveRating',
+          'studentNote',
+          'reflectionQuestion',
+          'studentExplanation',
+          'outcome',
+          'wrongInputs',
+          'contingencyEvents',
+          'createdAt'
+        ]) &&
+        data.id is string && data.id.size() >= 8 && data.id.size() <= 128 && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.timestamp is string && data.timestamp.size() >= 10 && data.timestamp.size() <= 40 &&
+        data.participantCode is string && data.participantCode.size() >= 1 && data.participantCode.size() <= 24 &&
+        data.module in ['like-terms', 'add-sub', 'multiply', 'division'] &&
+        data.moduleLabel is string && data.moduleLabel.size() <= 100 &&
+        data.fadingLevel in ['level-1', 'level-2', 'level-3'] &&
+        data.activityTitle is string && data.activityTitle.size() <= 160 &&
+        data.inputSummary is string && data.inputSummary.size() <= 240 &&
+        data.resultSummary is string && data.resultSummary.size() <= 240 &&
+        data.attempts is number && data.attempts >= 0 && data.attempts <= 500 &&
+        data.errorCategories is list && data.errorCategories.size() <= 20 &&
+        (data.errorCategories.size() == 0 || data.errorCategories[0] is string) &&
+        data.hintsViewed is number && data.hintsViewed >= 0 && data.hintsViewed <= 50 &&
+        data.checkpointsPassed is number && data.checkpointsPassed >= 0 && data.checkpointsPassed <= 50 &&
+        data.conceptualRevisions is number && data.conceptualRevisions >= 0 && data.conceptualRevisions <= 200 &&
+        (!('firstTrySteps' in data) || (data.firstTrySteps is number && data.firstTrySteps >= 0 && data.firstTrySteps <= 50)) &&
+        data.durationSeconds is number && data.durationSeconds >= 0 && data.durationSeconds <= 86400 &&
+        (!('affectiveRating' in data) || data.affectiveRating == null || data.affectiveRating in ['autonomo', 'praticar', 'dificuldade']) &&
+        isValidOptionalString(data, 'studentNote', 400) &&
+        isValidOptionalString(data, 'reflectionQuestion', 260) &&
+        isValidOptionalString(data, 'studentExplanation', 400) &&
+        data.outcome in ['resolvido', 'nao_concluido'] &&
+        isValidOptionalStringList(data, 'wrongInputs', 20) &&
+        isValidOptionalStringList(data, 'contingencyEvents', 20) &&
+        data.createdAt is timestamp;
+    }
+
+    // Startup connectivity check (read-only)
+    match /test/connection {
+      allow get: if true;
+      allow write: if false;
+    }
+
+    // Teacher-only admin list (managed via Firebase Console)
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && request.auth.uid == adminId;
+      allow list, create, update, delete: if false;
+    }
+
+    // Classroom-wide non-PII settings (Mode Coleta + globally unlocked modules)
+    match /settings/{settingId} {
+      allow get: if settingId == 'classroom';
+      allow list: if false;
+      allow create: if settingId == 'classroom' && isTeacher() && isValidClassroomSettings(incoming());
+      allow update: if settingId == 'classroom' &&
+        isTeacher() &&
+        isValidClassroomSettings(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['collectionMode', 'unlockedModules', 'updatedAt', 'updatedBy']);
+      allow delete: if false;
+    }
+
+    // Anonymous participant profiles keyed by participant code (NO PII)
+    match /participants/{participantId} {
+      allow get: if isValidCodeId(participantId);
+      allow list: if isTeacher();
+      allow create: if isValidCodeId(participantId) &&
+        isValidParticipant(incoming()) &&
+        incoming().code == participantId &&
+        incoming().createdAt == request.time &&
+        (isTeacher() || incoming().grantedModules.size() == 0);
+      allow update: if isValidCodeId(participantId) &&
+        isValidParticipant(incoming()) &&
+        incoming().code == existing().code &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (
+            isTeacher() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'grantedModules',
+              'level1CompletedModules',
+              'level3UnlockedModules',
+              'completedExerciseIds',
+              'lastSeenAt'
+            ])
+          ) ||
+          (
+            incoming().grantedModules == existing().grantedModules &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'level1CompletedModules',
+              'level3UnlockedModules',
+              'completedExerciseIds',
+              'lastSeenAt'
+            ])
+          )
+        );
+      allow delete: if isValidCodeId(participantId) && isTeacher();
+    }
+
+    // Research session records: write-only for students, read/list/delete exclusively for teacher
+    match /sessionRecords/{recordId} {
+      allow get: if isValidId(recordId) && isTeacher();
+      allow list: if isTeacher();
+      allow create: if isValidId(recordId) &&
+        isValidSessionRecord(incoming()) &&
+        incoming().id == recordId &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(recordId) &&
+        isValidSessionRecord(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().participantCode == existing().participantCode &&
+        incoming().module == existing().module &&
+        incoming().fadingLevel == existing().fadingLevel &&
+        incoming().activityTitle == existing().activityTitle &&
+        incoming().inputSummary == existing().inputSummary &&
+        incoming().resultSummary == existing().resultSummary &&
+        incoming().attempts == existing().attempts &&
+        incoming().hintsViewed == existing().hintsViewed &&
+        incoming().checkpointsPassed == existing().checkpointsPassed &&
+        incoming().conceptualRevisions == existing().conceptualRevisions &&
+        incoming().durationSeconds == existing().durationSeconds &&
+        incoming().outcome == existing().outcome &&
+        incoming().timestamp == existing().timestamp &&
+        (
+          isTeacher() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'affectiveRating',
+            'studentNote',
+            'reflectionQuestion',
+            'studentExplanation',
+            'contingencyEvents'
+          ])
+        );
+      allow delete: if isValidId(recordId) && isTeacher();
+    }
+  }
+}

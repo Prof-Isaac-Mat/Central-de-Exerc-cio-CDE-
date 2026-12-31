@@ -1,0 +1,232 @@
+{
+  "entities": {
+    "ClassroomSettings": {
+      "title": "ClassroomSettings",
+      "description": "Configuração global da turma controlada pelo professor (Modo Coleta e módulos liberados).",
+      "type": "object",
+      "properties": {
+        "collectionMode": {
+          "type": "boolean",
+          "description": "Indica se o Modo Coleta em sala está ativo para todos os aparelhos."
+        },
+        "unlockedModules": {
+          "type": "array",
+          "description": "Lista limitada (máx. 4) dos módulos liberados globalmente para a turma."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor na última alteração feita pelo professor."
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID do professor autenticado que realizou a última alteração."
+        }
+      },
+      "required": ["collectionMode", "unlockedModules", "updatedAt", "updatedBy"]
+    },
+    "ParticipantProfile": {
+      "title": "ParticipantProfile",
+      "description": "Estado anônimo de um estudante identificado apenas por código (sem nome real, e-mail ou PII).",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24,
+          "pattern": "^[A-Za-z0-9_\\-]+$",
+          "description": "Código anônimo do participante (ex.: 8A-01)."
+        },
+        "grantedModules": {
+          "type": "array",
+          "description": "Módulos liberados individualmente pelo professor para este código (máx. 4)."
+        },
+        "level1CompletedModules": {
+          "type": "array",
+          "description": "Módulos nos quais o estudante concluiu ao menos 1 exemplo-âncora no Nível 1 (máx. 4)."
+        },
+        "level3UnlockedModules": {
+          "type": "array",
+          "description": "Módulos nos quais o estudante liberou o Nível 3 via Verificação Rápida (máx. 4)."
+        },
+        "completedExerciseIds": {
+          "type": "array",
+          "description": "IDs dos exercícios concluídos nos Níveis 2 e 3 (máx. 32)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor quando o código se conectou pela primeira vez."
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor da última atividade do participante."
+        }
+      },
+      "required": [
+        "code",
+        "grantedModules",
+        "level1CompletedModules",
+        "level3UnlockedModules",
+        "completedExerciseIds",
+        "createdAt",
+        "lastSeenAt"
+      ]
+    },
+    "SessionRecordDoc": {
+      "title": "SessionRecordDoc",
+      "description": "Registro individual de tentativa, resolução, erro, contingência ou reflexão enviado por um participante.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Identificador único do registro."
+        },
+        "timestamp": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Data/hora ISO do evento registrada pelo aplicativo."
+        },
+        "participantCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Código anônimo do participante."
+        },
+        "module": {
+          "type": "string",
+          "enum": ["like-terms", "add-sub", "multiply", "division"],
+          "description": "Identificador do módulo matemático."
+        },
+        "moduleLabel": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Nome legível do módulo."
+        },
+        "fadingLevel": {
+          "type": "string",
+          "enum": ["level-1", "level-2", "level-3"],
+          "description": "Nível de esvanecimento em que a atividade foi realizada."
+        },
+        "activityTitle": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Título da atividade ou verificação."
+        },
+        "inputSummary": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Resumo da expressão ou resposta informada."
+        },
+        "resultSummary": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Resumo do resultado esperado ou construído."
+        },
+        "attempts": {
+          "type": "number",
+          "description": "Total de tentativas/revisões registradas."
+        },
+        "errorCategories": {
+          "type": "array",
+          "description": "Categorias diagnósticas de erro detectadas (máx. 20)."
+        },
+        "hintsViewed": {
+          "type": "number",
+          "description": "Quantidade de dicas efetivamente exibidas."
+        },
+        "checkpointsPassed": {
+          "type": "number",
+          "description": "Checkpoints conceituais concluídos."
+        },
+        "conceptualRevisions": {
+          "type": "number",
+          "description": "Revisões conceituais realizadas no Nível 1."
+        },
+        "firstTrySteps": {
+          "type": "number",
+          "description": "Etapas acertadas na primeira tentativa no Nível 1."
+        },
+        "durationSeconds": {
+          "type": "number",
+          "description": "Duração em segundos."
+        },
+        "affectiveRating": {
+          "type": "string",
+          "description": "Autoavaliação afetiva opcional (autonomo, praticar, dificuldade ou null)."
+        },
+        "studentNote": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Observação opcional do estudante."
+        },
+        "reflectionQuestion": {
+          "type": "string",
+          "maxLength": 260,
+          "description": "Pergunta reflexiva aberta apresentada."
+        },
+        "studentExplanation": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Justificativa escrita do estudante."
+        },
+        "outcome": {
+          "type": "string",
+          "enum": ["resolvido", "nao_concluido"],
+          "description": "Desfecho da tentativa."
+        },
+        "wrongInputs": {
+          "type": "array",
+          "description": "Respostas incorretas literais digitadas (máx. 20)."
+        },
+        "contingencyEvents": {
+          "type": "array",
+          "description": "Transições contingentes entre níveis (máx. 20)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor na criação."
+        }
+      },
+      "required": [
+        "id",
+        "timestamp",
+        "participantCode",
+        "module",
+        "moduleLabel",
+        "fadingLevel",
+        "activityTitle",
+        "inputSummary",
+        "resultSummary",
+        "attempts",
+        "errorCategories",
+        "hintsViewed",
+        "checkpointsPassed",
+        "conceptualRevisions",
+        "durationSeconds",
+        "outcome",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/settings/classroom": {
+      "schema": { "$ref": "#/entities/ClassroomSettings" },
+      "description": "Configuração única da turma (Modo Coleta e módulos liberados globalmente). Leitura aberta sem PII; escrita exclusiva do professor autenticado."
+    },
+    "/participants/{participantId}": {
+      "schema": { "$ref": "#/entities/ParticipantProfile" },
+      "description": "Presença e progresso anônimo por código (sem nome real ou PII). Estudante lê/atualiza apenas o próprio código; professor lista todos e libera módulos individuais."
+    },
+    "/sessionRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/SessionRecordDoc" },
+      "description": "Registros de sessão para pesquisa. Estudantes apenas enviam o próprio registro; leitura, listagem e exclusão são exclusivas do professor autenticado."
+    }
+  }
+}

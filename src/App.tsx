@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  CheckCircle2,
   Compass,
   Lock,
   ShieldCheck,
@@ -18,14 +19,29 @@ import type {
 import { POLYNOMIAL_EXERCISES } from './data/polynomialExercises';
 import { LevelOneScaffolding } from './components/LevelOneScaffolding';
 import { LevelPracticeStage } from './components/LevelPracticeStage';
+import { LevelThreeGateCard } from './components/LevelThreeGateCard';
 import { TeacherWorkspace } from './components/TeacherWorkspace';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import {
+  ALL_MODULE_IDS,
+  isValidParticipantCode,
+  normalizeParticipantCode,
+  pushSessionRecordToCloud,
+  subscribeClassroomSettings,
+  subscribeMyParticipant,
+  syncParticipantToCloud,
+  updateSessionRecordFeedbackInCloud,
+  type ParticipantProfile,
+} from './services/classroomSyncService';
 
 const STORAGE_KEY = 'central-exercicios-polinomios-v3';
 const PARTICIPANT_KEY = 'central-exercicios-participante-v1';
 const PROGRESS_KEY = 'central-exercicios-progresso-v1';
 const COLLECTION_MODE_KEY = 'central-exercicios-modo-coleta-v1';
+const UNLOCKED_MODULES_KEY = 'central-exercicios-modulos-liberados-v1';
+const LEVEL1_DONE_KEY = 'central-exercicios-n1-concluidos-v1';
+const LEVEL3_UNLOCKED_KEY = 'central-exercicios-n3-liberados-v1';
 
 interface ModuleMeta {
   id: PolyModuleId;
@@ -127,13 +143,59 @@ function loadProgressMap(): Record<string, string[]> {
   }
 }
 
+function loadModuleMap(storageKey: string): Record<string, PolyModuleId[]> {
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return {};
+    return parsed as Record<string, PolyModuleId[]>;
+  } catch {
+    return {};
+  }
+}
+
+function loadUnlockedModules(): PolyModuleId[] {
+  try {
+    const raw = localStorage.getItem(UNLOCKED_MODULES_KEY);
+    if (!raw) return ALL_MODULE_IDS;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return ALL_MODULE_IDS;
+    const valid = new Set<PolyModuleId>(ALL_MODULE_IDS);
+    return parsed.filter((m): m is PolyModuleId => typeof m === 'string' && valid.has(m as PolyModuleId));
+  } catch {
+    return ALL_MODULE_IDS;
+  }
+}
+
+function mergeUniqueModules(a: PolyModuleId[], b: PolyModuleId[]): PolyModuleId[] {
+  return Array.from(new Set<PolyModuleId>([...a, ...b]));
+}
+
+function mergeUniqueStrings(a: string[], b: string[]): string[] {
+  return Array.from(new Set<string>([...a, ...b]));
+}
+
+const LEVEL_ORDER: Record<FadingLevel, number> = {
+  'level-1': 1,
+  'level-2': 2,
+  'level-3': 3,
+};
+
 export default function App() {
   const [activeView, setActiveView] = useState<ViewId>('home');
   const [fadingLevel, setFadingLevel] = useState<FadingLevel>('level-1');
   const [records, setRecords] = useState<SessionRecord[]>(() => loadRecords());
+  const recordsRef = useRef<SessionRecord[]>(records);
   const [participantCode, setParticipantCode] = useState<string>(() => loadParticipantCode());
   const [progressMap, setProgressMap] = useState<Record<string, string[]>>(() =>
     loadProgressMap()
+  );
+  const [level1CompletedMap, setLevel1CompletedMap] = useState<Record<string, PolyModuleId[]>>(
+    () => loadModuleMap(LEVEL1_DONE_KEY)
+  );
+  const [level3UnlockedMap, setLevel3UnlockedMap] = useState<Record<string, PolyModuleId[]>>(() =>
+    loadModuleMap(LEVEL3_UNLOCKED_KEY)
   );
   const [collectionMode, setCollectionMode] = useState<boolean>(() => {
     try {
@@ -142,13 +204,54 @@ export default function App() {
       return false;
     }
   });
-  const [codeWarning, setCodeWarning] = useState(false);
-
-  const progressBucketKey = participantCode.trim() || '__anon__';
-  const currentCompletedIds = useMemo(
-    () => progressMap[progressBucketKey] || [],
-    [progressMap, progressBucketKey]
+  const [unlockedModules, setUnlockedModules] = useState<PolyModuleId[]>(() =>
+    loadUnlockedModules()
   );
+  const [cloudConnected, setCloudConnected] = useState(false);
+  const [myParticipant, setMyParticipant] = useState<ParticipantProfile | null>(null);
+  const [codeWarning, setCodeWarning] = useState<string | null>(null);
+  const [connectFeedback, setConnectFeedback] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState(false);
+  const [moduleLockNotice, setModuleLockNotice] = useState<string | null>(null);
+  const [level2LockNotice, setLevel2LockNotice] = useState<string | null>(null);
+  const [showLevel3Gate, setShowLevel3Gate] = useState(false);
+
+  const normalizedParticipantCode = useMemo(
+    () => normalizeParticipantCode(participantCode),
+    [participantCode]
+  );
+  const progressBucketKey = normalizedParticipantCode || '__anon__';
+
+  const currentCompletedIds = useMemo(
+    () =>
+      mergeUniqueStrings(
+        progressMap[progressBucketKey] || [],
+        myParticipant?.completedExerciseIds || []
+      ),
+    [progressMap, progressBucketKey, myParticipant]
+  );
+
+  const activeL1Done = useMemo(
+    () =>
+      mergeUniqueModules(
+        level1CompletedMap[progressBucketKey] || [],
+        myParticipant?.level1CompletedModules || []
+      ),
+    [level1CompletedMap, progressBucketKey, myParticipant]
+  );
+
+  const activeL3Unlocked = useMemo(
+    () =>
+      mergeUniqueModules(
+        level3UnlockedMap[progressBucketKey] || [],
+        myParticipant?.level3UnlockedModules || []
+      ),
+    [level3UnlockedMap, progressBucketKey, myParticipant]
+  );
+
+  useEffect(() => {
+    recordsRef.current = records;
+  }, [records]);
 
   useEffect(() => {
     try {
@@ -176,13 +279,116 @@ export default function App() {
 
   useEffect(() => {
     try {
+      localStorage.setItem(LEVEL1_DONE_KEY, JSON.stringify(level1CompletedMap));
+    } catch {
+      // Ignore storage errors gracefully
+    }
+  }, [level1CompletedMap]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(LEVEL3_UNLOCKED_KEY, JSON.stringify(level3UnlockedMap));
+    } catch {
+      // Ignore storage errors gracefully
+    }
+  }, [level3UnlockedMap]);
+
+  useEffect(() => {
+    try {
       localStorage.setItem(COLLECTION_MODE_KEY, String(collectionMode));
     } catch {
       // Ignore storage errors gracefully
     }
   }, [collectionMode]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(UNLOCKED_MODULES_KEY, JSON.stringify(unlockedModules));
+    } catch {
+      // Ignore storage errors gracefully
+    }
+  }, [unlockedModules]);
+
+  // Live classroom settings subscription (Mode Coleta + global unlocked modules)
+  useEffect(() => {
+    return subscribeClassroomSettings((settings) => {
+      setCollectionMode(settings.collectionMode);
+      setUnlockedModules(settings.unlockedModules);
+    }, setCloudConnected);
+  }, []);
+
+  // Live subscription to the current anonymous participant doc (picks up per-student unlocks)
+  useEffect(() => {
+    if (!isValidParticipantCode(normalizedParticipantCode)) {
+      setMyParticipant(null);
+      return;
+    }
+    return subscribeMyParticipant(normalizedParticipantCode, setMyParticipant);
+  }, [normalizedParticipantCode]);
+
+  const isModuleOpen = (moduleId: PolyModuleId): boolean => {
+    if (!collectionMode) return true;
+    if (unlockedModules.includes(moduleId)) return true;
+    return myParticipant?.grantedModules.includes(moduleId) ?? false;
+  };
+
+  const getL2IdsForModule = (moduleId: PolyModuleId): string[] =>
+    POLYNOMIAL_EXERCISES.filter((e) => e.module === moduleId && e.level === 'level-2').map(
+      (e) => e.id
+    );
+
+  const recommendsLevel3For = (moduleId: PolyModuleId): boolean => {
+    const l2Ids = getL2IdsForModule(moduleId);
+    if (l2Ids.length === 0) return false;
+    const done = l2Ids.filter((id) => currentCompletedIds.includes(id)).length;
+    return done >= Math.ceil(l2Ids.length * 0.75);
+  };
+
+  const isLevel2UnlockedFor = (moduleId: PolyModuleId): boolean =>
+    !collectionMode || activeL1Done.includes(moduleId);
+
+  const isLevel3UnlockedFor = (moduleId: PolyModuleId): boolean =>
+    !collectionMode || recommendsLevel3For(moduleId) || activeL3Unlocked.includes(moduleId);
+
+  const handleConnectParticipant = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = normalizeParticipantCode(participantCode);
+    if (!isValidParticipantCode(cleaned)) {
+      setCodeWarning('Use de 2 a 24 letras, números, hífen ou underline (ex.: 8A-01).');
+      setConnectFeedback(null);
+      return;
+    }
+    setParticipantCode(cleaned);
+    setCodeWarning(null);
+    setModuleLockNotice(null);
+    setConnecting(true);
+    try {
+      await syncParticipantToCloud(cleaned, {
+        level1CompletedModules: mergeUniqueModules(
+          level1CompletedMap[cleaned] || [],
+          myParticipant?.level1CompletedModules || []
+        ),
+        level3UnlockedModules: mergeUniqueModules(
+          level3UnlockedMap[cleaned] || [],
+          myParticipant?.level3UnlockedModules || []
+        ),
+        completedExerciseIds: mergeUniqueStrings(
+          progressMap[cleaned] || [],
+          myParticipant?.completedExerciseIds || []
+        ),
+      });
+      setConnectFeedback(
+        cloudConnected
+          ? `Código ${cleaned} conectado. Aguarde a liberação dos módulos pelo professor se necessário.`
+          : `Código ${cleaned} salvo neste dispositivo (modo offline).`
+      );
+    } finally {
+      setConnecting(false);
+    }
+  };
+
   const handleMarkCompleted = (exerciseId: string) => {
+    const nextIds = mergeUniqueStrings(currentCompletedIds, [exerciseId]);
     setProgressMap((prev) => {
       const existing = prev[progressBucketKey] || [];
       if (existing.includes(exerciseId)) return prev;
@@ -191,6 +397,55 @@ export default function App() {
         [progressBucketKey]: [...existing, exerciseId],
       };
     });
+    if (isValidParticipantCode(normalizedParticipantCode)) {
+      void syncParticipantToCloud(normalizedParticipantCode, {
+        level1CompletedModules: activeL1Done,
+        level3UnlockedModules: activeL3Unlocked,
+        completedExerciseIds: nextIds,
+      });
+    }
+  };
+
+  const handleLevelOneCompleted = (moduleId: PolyModuleId) => {
+    const nextL1 = mergeUniqueModules(activeL1Done, [moduleId]);
+    setLevel1CompletedMap((prev) => {
+      const existing = prev[progressBucketKey] || [];
+      if (existing.includes(moduleId)) return prev;
+      return {
+        ...prev,
+        [progressBucketKey]: [...existing, moduleId],
+      };
+    });
+    setLevel2LockNotice(null);
+    if (isValidParticipantCode(normalizedParticipantCode)) {
+      void syncParticipantToCloud(normalizedParticipantCode, {
+        level1CompletedModules: nextL1,
+        level3UnlockedModules: activeL3Unlocked,
+        completedExerciseIds: currentCompletedIds,
+      });
+    }
+  };
+
+  const handleLevel3GatePassed = (moduleId: PolyModuleId) => {
+    const nextL3 = mergeUniqueModules(activeL3Unlocked, [moduleId]);
+    setLevel3UnlockedMap((prev) => {
+      const existing = prev[progressBucketKey] || [];
+      if (existing.includes(moduleId)) return prev;
+      return {
+        ...prev,
+        [progressBucketKey]: [...existing, moduleId],
+      };
+    });
+    setShowLevel3Gate(false);
+    setLevel2LockNotice(null);
+    setFadingLevel('level-3');
+    if (isValidParticipantCode(normalizedParticipantCode)) {
+      void syncParticipantToCloud(normalizedParticipantCode, {
+        level1CompletedModules: activeL1Done,
+        level3UnlockedModules: nextL3,
+        completedExerciseIds: currentCompletedIds,
+      });
+    }
   };
 
   const handleRecordCompleted = (
@@ -204,6 +459,7 @@ export default function App() {
       affectiveRating: null,
     };
     setRecords((prev) => [next, ...prev]);
+    void pushSessionRecordToCloud(next);
     return id;
   };
 
@@ -223,6 +479,10 @@ export default function App() {
           : rec
       )
     );
+    void updateSessionRecordFeedbackInCloud(id, {
+      affectiveRating: rating,
+      studentNote: note,
+    });
   };
 
   const handleUpdateReflection = (id: string, question: string, explanation: string) => {
@@ -237,46 +497,136 @@ export default function App() {
           : rec
       )
     );
+    void updateSessionRecordFeedbackInCloud(id, {
+      reflectionQuestion: question,
+      studentExplanation: explanation,
+    });
   };
 
   const handleAppendContingencyEvent = (id: string, event: string) => {
+    const current = recordsRef.current.find((rec) => rec.id === id);
+    const existing = current?.contingencyEvents || [];
+    if (existing.includes(event)) return;
+    const nextEvents = [...existing, event];
     setRecords((prev) =>
       prev.map((rec) => {
         if (rec.id !== id) return rec;
-        const existing = rec.contingencyEvents || [];
-        if (existing.includes(event)) return rec;
         return {
           ...rec,
-          contingencyEvents: [...existing, event],
+          contingencyEvents: nextEvents,
         };
       })
     );
+    void updateSessionRecordFeedbackInCloud(id, {
+      contingencyEvents: nextEvents,
+    });
   };
 
   const handleClearRecords = () => {
     setRecords([]);
   };
 
+  const handleUpdateClassroomSettings = (
+    nextCollectionMode: boolean,
+    nextUnlockedModules: PolyModuleId[]
+  ) => {
+    setCollectionMode(nextCollectionMode);
+    setUnlockedModules(nextUnlockedModules);
+  };
+
+  const selectFadingLevel = (moduleId: PolyModuleId, targetLevel: FadingLevel) => {
+    setLevel2LockNotice(null);
+
+    // Backward navigation is always free
+    if (LEVEL_ORDER[targetLevel] <= LEVEL_ORDER[fadingLevel] && !showLevel3Gate) {
+      setShowLevel3Gate(false);
+      setFadingLevel(targetLevel);
+      return;
+    }
+
+    if (targetLevel === 'level-1') {
+      setShowLevel3Gate(false);
+      setFadingLevel('level-1');
+      return;
+    }
+
+    if (targetLevel === 'level-2') {
+      if (!isLevel2UnlockedFor(moduleId)) {
+        setShowLevel3Gate(false);
+        setFadingLevel('level-1');
+        setLevel2LockNotice(
+          'Conclua 1 exemplo-âncora no Nível 1 para liberar o Nível 2.'
+        );
+        return;
+      }
+      setShowLevel3Gate(false);
+      setFadingLevel('level-2');
+      return;
+    }
+
+    // targetLevel === 'level-3'
+    if (!isLevel3UnlockedFor(moduleId)) {
+      setFadingLevel('level-3');
+      setShowLevel3Gate(true);
+      return;
+    }
+    setShowLevel3Gate(false);
+    setFadingLevel('level-3');
+  };
+
   const openModule = (moduleId: PolyModuleId, level: FadingLevel = 'level-1') => {
-    if (collectionMode && !participantCode.trim()) {
-      setCodeWarning(true);
+    setLevel2LockNotice(null);
+    setShowLevel3Gate(false);
+
+    if (collectionMode && !isValidParticipantCode(normalizedParticipantCode)) {
+      setCodeWarning('Informe seu código de participante (ex.: 8A-01) e toque em Conectar.');
       setActiveView('home');
       window.setTimeout(() => {
         document.getElementById('participant-code-input')?.focus();
       }, 40);
       return;
     }
-    setCodeWarning(false);
+
+    if (!isModuleOpen(moduleId)) {
+      const targetMeta = MODULES.find((m) => m.id === moduleId);
+      setModuleLockNotice(
+        `O módulo "${targetMeta?.title ?? 'selecionado'}" ainda está aguardando liberação pelo professor.`
+      );
+      setActiveView('home');
+      return;
+    }
+
+    setCodeWarning(null);
+    setModuleLockNotice(null);
     setActiveView(moduleId);
+
+    if (collectionMode && isValidParticipantCode(normalizedParticipantCode) && !myParticipant) {
+      void syncParticipantToCloud(normalizedParticipantCode, {
+        level1CompletedModules: activeL1Done,
+        level3UnlockedModules: activeL3Unlocked,
+        completedExerciseIds: currentCompletedIds,
+      });
+    }
+
+    if (level === 'level-2' && !isLevel2UnlockedFor(moduleId)) {
+      setFadingLevel('level-1');
+      setLevel2LockNotice(
+        'Conclua 1 exemplo-âncora no Nível 1 para liberar o Nível 2.'
+      );
+      return;
+    }
+    if (level === 'level-3' && !isLevel3UnlockedFor(moduleId)) {
+      setFadingLevel('level-3');
+      setShowLevel3Gate(true);
+      return;
+    }
     setFadingLevel(level);
   };
 
   const activeModuleMeta = MODULES.find((m) => m.id === activeView);
   const activeModuleL2Ids = useMemo(() => {
     if (!activeModuleMeta) return [];
-    return POLYNOMIAL_EXERCISES.filter(
-      (e) => e.module === activeModuleMeta.id && e.level === 'level-2'
-    ).map((e) => e.id);
+    return getL2IdsForModule(activeModuleMeta.id);
   }, [activeModuleMeta]);
   const activeModuleL2Done = useMemo(
     () => activeModuleL2Ids.filter((id) => currentCompletedIds.includes(id)).length,
@@ -307,17 +657,21 @@ export default function App() {
           >
             {MODULES.map((mod) => {
               const isActive = activeView === mod.id;
+              const open = isModuleOpen(mod.id);
               return (
                 <button
                   key={mod.id}
                   type="button"
-                  onClick={() => openModule(mod.id, fadingLevel)}
-                  className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1B4F72] ${
+                  onClick={() => openModule(mod.id, 'level-1')}
+                  className={`inline-flex items-center gap-1 py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1B4F72] ${
                     isActive
                       ? 'border-[#1B4F72] text-[#1B4F72]'
-                      : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
+                      : open
+                        ? 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
+                        : 'border-transparent text-slate-400 hover:text-slate-600'
                   }`}
                 >
+                  {!open && <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />}
                   {mod.navLabel}
                 </button>
               );
@@ -369,43 +723,77 @@ export default function App() {
             {/* Anonymous Participant Code Strip */}
             <section
               aria-label="Identificação anônima do participante"
-              className="bg-white border border-slate-200 rounded-xl px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
+              className="bg-white border border-slate-200 rounded-xl px-5 py-4 space-y-3"
             >
-              <div className="flex items-start gap-3">
-                <UserCheck className="w-5 h-5 text-[#1B4F72] shrink-0 mt-0.5" aria-hidden="true" />
-                <div>
-                  <label
-                    htmlFor="participant-code-input"
-                    className="text-sm font-semibold text-slate-900 block"
-                  >
-                    Código anônimo do estudante
-                  </label>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    {collectionMode
-                      ? 'Modo coleta ativo: informe o código fornecido pelo professor antes de iniciar os módulos (evita misturar progressos no mesmo aparelho).'
-                      : 'Use apenas o código fornecido pelo professor (ex.: 8A-01). Seu progresso salvo fica associado a este código.'}
-                  </p>
-                  {codeWarning && (
-                    <p role="alert" className="text-xs font-semibold text-amber-800 mt-1">
-                      Informe seu código de participante para começar a atividade.
+              <form
+                onSubmit={handleConnectParticipant}
+                className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
+              >
+                <div className="flex items-start gap-3">
+                  <UserCheck className="w-5 h-5 text-[#1B4F72] shrink-0 mt-0.5" aria-hidden="true" />
+                  <div>
+                    <label
+                      htmlFor="participant-code-input"
+                      className="text-sm font-semibold text-slate-900 block"
+                    >
+                      Código anônimo do estudante
+                    </label>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {collectionMode
+                        ? 'Modo coleta ativo: informe o código entregue pelo professor (sem nome completo) e toque em Conectar.'
+                        : 'Use apenas o código fornecido pelo professor (ex.: 8A-01). Seu progresso fica associado a este código.'}
                     </p>
-                  )}
+                  </div>
                 </div>
-              </div>
-              <input
-                id="participant-code-input"
-                type="text"
-                maxLength={24}
-                value={participantCode}
-                onChange={(e) => {
-                  setParticipantCode(e.target.value.toUpperCase());
-                  if (e.target.value.trim()) setCodeWarning(false);
-                }}
-                placeholder="Ex: 8A-01"
-                className={`w-full sm:w-44 rounded-lg border px-3.5 py-2 font-mono text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-[#1B4F72] focus:ring-2 focus:ring-sky-100 ${
-                  codeWarning ? 'border-amber-500 bg-amber-50/40' : 'border-slate-300 bg-slate-50'
-                }`}
-              />
+                <div className="flex items-center gap-2 shrink-0">
+                  <input
+                    id="participant-code-input"
+                    type="text"
+                    maxLength={24}
+                    value={participantCode}
+                    onChange={(e) => {
+                      setParticipantCode(e.target.value.toUpperCase());
+                      if (e.target.value.trim()) setCodeWarning(null);
+                      setConnectFeedback(null);
+                    }}
+                    placeholder="Ex: 8A-01"
+                    className={`w-full sm:w-40 rounded-lg border px-3.5 py-2 font-mono text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-[#1B4F72] focus:ring-2 focus:ring-sky-100 ${
+                      codeWarning ? 'border-amber-500 bg-amber-50/40' : 'border-slate-300 bg-slate-50'
+                    }`}
+                  />
+                  <button
+                    type="submit"
+                    disabled={connecting}
+                    className="inline-flex items-center justify-center px-4 py-2 text-sm font-semibold rounded-lg bg-[#1B4F72] text-white hover:bg-[#154360] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    {connecting ? 'Conectando...' : 'Conectar'}
+                  </button>
+                </div>
+              </form>
+
+              {codeWarning && (
+                <p role="alert" className="text-xs font-semibold text-amber-800">
+                  {codeWarning}
+                </p>
+              )}
+              {connectFeedback && !codeWarning && (
+                <p
+                  role="status"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-800"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-700" aria-hidden="true" />
+                  {connectFeedback}
+                </p>
+              )}
+              {moduleLockNotice && (
+                <p
+                  role="alert"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2"
+                >
+                  <Lock className="w-3.5 h-3.5 shrink-0 text-amber-700" aria-hidden="true" />
+                  {moduleLockNotice}
+                </p>
+              )}
             </section>
 
             {/* 4 Focused Polynomial Modules */}
@@ -418,23 +806,37 @@ export default function App() {
                 const doneCount = modExercises.filter((e) =>
                   currentCompletedIds.includes(e.id)
                 ).length;
+                const open = isModuleOpen(mod.id);
 
                 return (
                   <div
                     key={mod.id}
-                    className="bg-white border border-slate-200 rounded-xl p-6 sm:p-7 hover:border-[#2874A6] transition-colors flex flex-col justify-between"
+                    className={`rounded-xl p-6 sm:p-7 border transition-colors flex flex-col justify-between ${
+                      open
+                        ? 'bg-white border-slate-200 hover:border-[#2874A6]'
+                        : 'bg-slate-50/90 border-slate-200/80'
+                    }`}
                   >
                     <div>
                       <div className="flex items-center justify-between gap-4 text-xs text-slate-500">
                         <span>{mod.scope}</span>
-                        <span className="font-mono tabular-nums">
-                          {doneCount > 0
-                            ? `${doneCount}/${modExercises.length} concluídas`
-                            : `0${index + 1}`}
-                        </span>
+                        {open ? (
+                          <span className="font-mono tabular-nums">
+                            {doneCount > 0
+                              ? `${doneCount}/${modExercises.length} concluídas`
+                              : `0${index + 1}`}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 font-medium text-amber-800">
+                            <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            Aguardando liberação
+                          </span>
+                        )}
                       </div>
 
-                      <h2 className="mt-3 text-xl font-bold text-slate-900">{mod.title}</h2>
+                      <h2 className={`mt-3 text-xl font-bold ${open ? 'text-slate-900' : 'text-slate-600'}`}>
+                        {mod.title}
+                      </h2>
 
                       <p className="mt-2 text-sm text-slate-600 leading-relaxed">
                         {mod.description}
@@ -442,27 +844,40 @@ export default function App() {
                     </div>
 
                     <div className="mt-6 pt-4 border-t border-slate-100 space-y-4">
-                      <p className="font-mono text-sm text-[#1B4F72] truncate">{mod.notation}</p>
+                      <p className={`font-mono text-sm truncate ${open ? 'text-[#1B4F72]' : 'text-slate-400'}`}>
+                        {mod.notation}
+                      </p>
 
-                      <div className="grid grid-cols-2 gap-2.5">
+                      {open ? (
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => openModule(mod.id, 'level-1')}
+                            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-semibold rounded-lg bg-[#1B4F72] text-white hover:bg-[#154360] transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1B4F72]"
+                          >
+                            <Compass className="w-4 h-4 shrink-0" aria-hidden="true" />
+                            Nível 1 · Andaime
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openModule(mod.id, 'level-2')}
+                            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-semibold rounded-lg bg-slate-100 text-slate-800 hover:bg-slate-200 transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1B4F72]"
+                          >
+                            <BookOpen className="w-4 h-4 shrink-0" aria-hidden="true" />
+                            Praticar
+                            <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          </button>
+                        </div>
+                      ) : (
                         <button
                           type="button"
                           onClick={() => openModule(mod.id, 'level-1')}
-                          className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-semibold rounded-lg bg-[#1B4F72] text-white hover:bg-[#154360] transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1B4F72]"
+                          className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 text-xs sm:text-sm font-medium rounded-lg border border-slate-200 bg-white text-slate-500 hover:border-amber-300 hover:text-amber-900 transition-colors"
                         >
-                          <Compass className="w-4 h-4 shrink-0" aria-hidden="true" />
-                          Nível 1 · Andaime
+                          <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          Aguardando liberação do professor
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => openModule(mod.id, 'level-2')}
-                          className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-semibold rounded-lg bg-slate-100 text-slate-800 hover:bg-slate-200 transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1B4F72]"
-                        >
-                          <BookOpen className="w-4 h-4 shrink-0" aria-hidden="true" />
-                          Praticar
-                          <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        </button>
-                      </div>
+                      )}
                     </div>
                   </div>
                 );
@@ -494,20 +909,26 @@ export default function App() {
             {/* Mobile Module Bar */}
             {activeView !== 'records' && (
               <div className="flex md:hidden items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
-                {MODULES.map((mod) => (
-                  <button
-                    key={mod.id}
-                    type="button"
-                    onClick={() => openModule(mod.id, fadingLevel)}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 ${
-                      activeView === mod.id
-                        ? 'bg-white text-[#1B4F72] shadow-xs'
-                        : 'text-slate-600'
-                    }`}
-                  >
-                    {mod.navLabel}
-                  </button>
-                ))}
+                {MODULES.map((mod) => {
+                  const open = isModuleOpen(mod.id);
+                  return (
+                    <button
+                      key={mod.id}
+                      type="button"
+                      onClick={() => openModule(mod.id, 'level-1')}
+                      className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 ${
+                        activeView === mod.id
+                          ? 'bg-white text-[#1B4F72] shadow-xs'
+                          : open
+                            ? 'text-slate-600'
+                            : 'text-slate-400'
+                      }`}
+                    >
+                      {!open && <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />}
+                      {mod.navLabel}
+                    </button>
+                  );
+                })}
               </div>
             )}
 
@@ -534,6 +955,10 @@ export default function App() {
                   >
                     {FADING_LEVELS.map((lvl) => {
                       const active = fadingLevel === lvl.id;
+                      const locked =
+                        collectionMode &&
+                        ((lvl.id === 'level-2' && !isLevel2UnlockedFor(activeModuleMeta.id)) ||
+                          (lvl.id === 'level-3' && !isLevel3UnlockedFor(activeModuleMeta.id)));
                       const Icon =
                         lvl.id === 'level-1'
                           ? Compass
@@ -546,39 +971,72 @@ export default function App() {
                           type="button"
                           role="tab"
                           aria-selected={active}
-                          onClick={() => setFadingLevel(lvl.id)}
+                          onClick={() => selectFadingLevel(activeModuleMeta.id, lvl.id)}
                           className={`text-left px-4 py-3 rounded-lg border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1B4F72] ${
                             active
                               ? 'bg-[#1B4F72] border-[#1B4F72] text-white'
-                              : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-white hover:border-[#2874A6]'
+                              : locked
+                                ? 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-white hover:border-amber-300'
+                                : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-white hover:border-[#2874A6]'
                           }`}
                         >
-                          <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold">
-                            <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                            <span>{lvl.shortLabel}</span>
+                          <div className="flex items-center justify-between gap-2 text-xs sm:text-sm font-semibold">
+                            <span className="inline-flex items-center gap-2">
+                              <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                              <span>{lvl.shortLabel}</span>
+                            </span>
+                            {locked && (
+                              <Lock
+                                className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-sky-200' : 'text-amber-700'}`}
+                                aria-label="Nível com verificação"
+                              />
+                            )}
                           </div>
                           <p
                             className={`mt-1 text-xs leading-snug ${
                               active ? 'text-sky-100' : 'text-slate-500'
                             }`}
                           >
-                            {lvl.subtitle}
+                            {locked && lvl.id === 'level-3'
+                              ? 'Libera com 75% do N2 ou Verificação Rápida'
+                              : locked && lvl.id === 'level-2'
+                                ? 'Conclua 1 exemplo-âncora no Nível 1'
+                                : lvl.subtitle}
                           </p>
                         </button>
                       );
                     })}
                   </div>
 
+                  {level2LockNotice && fadingLevel === 'level-1' && (
+                    <div
+                      role="alert"
+                      className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3.5 py-2.5"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Lock className="w-3.5 h-3.5 shrink-0 text-amber-700" aria-hidden="true" />
+                        {level2LockNotice}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setLevel2LockNotice(null)}
+                        className="font-semibold text-amber-900 hover:underline whitespace-nowrap shrink-0"
+                      >
+                        Entendi
+                      </button>
+                    </div>
+                  )}
+
                   {fadingLevel === 'level-2' && recommendsLevel3 && (
                     <div className="pt-1 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-[#154360] bg-[#F8FBFE] border border-[#2874A6]/25 rounded-lg px-3.5 py-2.5">
                       <span>
                         Critério pedagógico atingido: você já concluiu{' '}
                         <strong className="font-mono">{activeModuleL2Done}/{activeModuleL2Ids.length}</strong>{' '}
-                        questões do Nível 2. Recomendamos avançar para o Nível 3 (a navegação segue livre).
+                        questões do Nível 2. O Nível 3 já está liberado!
                       </span>
                       <button
                         type="button"
-                        onClick={() => setFadingLevel('level-3')}
+                        onClick={() => selectFadingLevel(activeModuleMeta.id, 'level-3')}
                         className="inline-flex items-center gap-1 font-semibold text-[#1B4F72] hover:underline whitespace-nowrap shrink-0"
                       >
                         Ir ao Nível 3
@@ -598,7 +1056,23 @@ export default function App() {
                     onRecordCompleted={handleRecordCompleted}
                     onUpdateAffective={handleUpdateAffective}
                     onUpdateReflection={handleUpdateReflection}
-                    onAdvanceToLevel2={() => setFadingLevel('level-2')}
+                    onLevelOneCompleted={() => handleLevelOneCompleted(activeModuleMeta.id)}
+                    onAdvanceToLevel2={() => {
+                      setLevel2LockNotice(null);
+                      setShowLevel3Gate(false);
+                      setFadingLevel('level-2');
+                    }}
+                  />
+                ) : fadingLevel === 'level-3' && showLevel3Gate ? (
+                  <LevelThreeGateCard
+                    key={`l3-gate-${activeModuleMeta.id}`}
+                    module={activeModuleMeta.id}
+                    moduleLabel={activeModuleMeta.title}
+                    participantCode={participantCode}
+                    onUnlockLevel3={() => handleLevel3GatePassed(activeModuleMeta.id)}
+                    onGoToLevel2={() => selectFadingLevel(activeModuleMeta.id, 'level-2')}
+                    onGoToLevel1={() => selectFadingLevel(activeModuleMeta.id, 'level-1')}
+                    onRecordCompleted={handleRecordCompleted}
                   />
                 ) : (
                   <LevelPracticeStage
@@ -614,10 +1088,14 @@ export default function App() {
                     onUpdateReflection={handleUpdateReflection}
                     onAppendContingencyEvent={handleAppendContingencyEvent}
                     onAdvanceToLevel3={
-                      fadingLevel === 'level-2' ? () => setFadingLevel('level-3') : undefined
+                      fadingLevel === 'level-2'
+                        ? () => selectFadingLevel(activeModuleMeta.id, 'level-3')
+                        : undefined
                     }
                     onReturnToLevel2={
-                      fadingLevel === 'level-3' ? () => setFadingLevel('level-2') : undefined
+                      fadingLevel === 'level-3'
+                        ? () => selectFadingLevel(activeModuleMeta.id, 'level-2')
+                        : undefined
                     }
                   />
                 )}
@@ -629,7 +1107,9 @@ export default function App() {
                 records={records}
                 onClearRecords={handleClearRecords}
                 collectionMode={collectionMode}
-                onToggleCollectionMode={() => setCollectionMode((v) => !v)}
+                unlockedModules={unlockedModules}
+                cloudConnected={cloudConnected}
+                onUpdateClassroomSettings={handleUpdateClassroomSettings}
               />
             )}
           </div>

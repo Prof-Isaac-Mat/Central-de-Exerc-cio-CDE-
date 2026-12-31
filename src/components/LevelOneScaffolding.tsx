@@ -54,6 +54,7 @@ interface LevelOneScaffoldingProps {
     note?: string
   ) => void;
   onUpdateReflection?: (id: string, question: string, explanation: string) => void;
+  onLevelOneCompleted?: () => void;
   onAdvanceToLevel2: () => void;
 }
 
@@ -499,6 +500,7 @@ export function LevelOneScaffolding({
   onRecordCompleted,
   onUpdateAffective,
   onUpdateReflection,
+  onLevelOneCompleted,
   onAdvanceToLevel2,
 }: LevelOneScaffoldingProps) {
   // Inputs per module (aligned to Anchor 1 by default)
@@ -718,6 +720,7 @@ export function LevelOneScaffolding({
         outcome: 'resolvido',
       });
       setRecordId(id);
+      onLevelOneCompleted?.();
     }
   };
 

@@ -123,6 +123,9 @@ export function buildFullResearchDocument(
   lines.push(
     '- Versão 5 (Orquestração docente em nuvem e progressão contingente): integração com Cloud Firestore para sincronização em tempo real dos códigos anônimos conectados, dos registros de sessão e das configurações de sala; nova aba "Turma e Liberações" na Área do Professor (autenticação Google restrita ao pesquisador) com chave remota do Modo Coleta e liberação de módulos (M1–M4) tanto globalmente quanto individualmente por código anônimo; e progressão contingente no Modo Coleta (navegação de retorno sempre livre; N1 → N2 liberado após concluir ao menos 1 exemplo-âncora no Nível 1; N2 → N3 ou salto N1 → N3 liberado após 75% do Nível 2 ou aprovação na Verificação Rápida sem dicas com justificativa escrita de 1 frase, registrada automaticamente no banco e no CSV).'
   );
+  lines.push(
+    '- Versão 6 (Usabilidade em teste-piloto familiar, redução de carga cognitiva e eixo afetivo): separação da identificação em tela inicial dedicada (evitando que estudantes rolem diretamente para os módulos sem conectar o apelido de pesquisa), com opção de trocar apelido na barra superior; linguagem acolhedora voltada ao 8º ano ("Fala, lenda! 🫡" e orientação explícita sem acento e sem emoji, com validação clara); e ocultação de jargões teóricos da interface discente (substituindo "Andaime Completo/Parcial", "Esvanecimento" e "Exemplos-âncora" por "Nível 1 · Passo a Passo", "Nível 2 · Com Dicas", "Nível 3 · Desafio Solo" e "Exemplo 1/2/3"), mantendo os termos teóricos preservados apenas na Área do Professor e no CSV de pesquisa.'
+  );
   lines.push('');
 
   lines.push('7. RESUMO DOS REGISTROS LOCAIS DESTE DISPOSITIVO');
@@ -154,7 +157,7 @@ export function buildAppendUpdateEntry(
     '------------------------------------------------------------',
     `REGISTRO DE EVOLUÇÃO DA CDE — ${formatDatePtBr()}`,
     `- Inventário atual: ${totalExercises} tarefas graduadas nos Níveis 2 e 3 (${visualExercises} com figuras geométricas vetoriais) + 12 exemplos-âncora no Nível 1.`,
-    `- Recursos pedagógicos e de coleta ativos (Versão 5): 4 módulos de polinômios (divisão escalonada até o método da chave), 9 categorias diagnósticas de erro, registro de tentativas não concluídas, respostas incorretas literais, transições contingentes N2 ↔ N3, dicas realmente exibidas e etapas certas de 1ª no Nível 1, sincronização em tempo real com Cloud Firestore (códigos anônimos, registros e configurações remotas), liberação de módulos global e individual na aba "Turma e Liberações", progressão contingente no Modo Coleta (1 exemplo-âncora no N1 → N2; 75% do N2 ou Verificação Rápida com justificativa → N3), acessibilidade (aria-live + foco), perguntas abertas estratégicas no CSV, placeholders neutros e diagramas geométricos proporcionais.`,
+    `- Recursos pedagógicos e de coleta ativos (Versão 6): 4 módulos de polinômios (divisão escalonada até o método da chave), 9 categorias diagnósticas de erro, sincronização em tempo real com Cloud Firestore, liberação global e individual de módulos, progressão contingente no Modo Coleta (1 exemplo no N1 → N2; 75% do N2 ou Verificação Rápida com justificativa → N3), tela inicial dedicada ao apelido de pesquisa com tom acolhedor ao 8º ano, redução de carga cognitiva (jargões teóricos ocultos para o estudante e preservados nos registros/CSV), acessibilidade (aria-live + foco), perguntas abertas estratégicas, placeholders neutros e diagramas geométricos proporcionais.`,
     `- Registros locais no dispositivo neste momento: ${sessionRecords.length}.`,
   ];
 

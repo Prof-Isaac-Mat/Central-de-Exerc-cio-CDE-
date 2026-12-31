@@ -98,18 +98,18 @@ const FADING_LEVELS: {
 }[] = [
   {
     id: 'level-1',
-    shortLabel: 'Nível 1 · Andaime Completo',
-    subtitle: 'Exemplos-âncora e decisões conceituais passo a passo',
+    shortLabel: 'Nível 1 · Passo a Passo',
+    subtitle: 'Exemplos guiados, uma decisão de cada vez',
   },
   {
     id: 'level-2',
-    shortLabel: 'Nível 2 · Andaime Parcial',
-    subtitle: 'Caderno + dicas progressivas, figuras e checkpoints',
+    shortLabel: 'Nível 2 · Com Dicas',
+    subtitle: 'Caderno + dicas quando precisar e figuras',
   },
   {
     id: 'level-3',
-    shortLabel: 'Nível 3 · Resolução Autônoma',
-    subtitle: 'Esvanecimento completo (sem dicas)',
+    shortLabel: 'Nível 3 · Desafio Solo',
+    subtitle: 'Resolva sem dicas, no seu ritmo',
   },
 ];
 
@@ -215,6 +215,9 @@ export default function App() {
   const [moduleLockNotice, setModuleLockNotice] = useState<string | null>(null);
   const [level2LockNotice, setLevel2LockNotice] = useState<string | null>(null);
   const [showLevel3Gate, setShowLevel3Gate] = useState(false);
+  const [hasEnteredSession, setHasEnteredSession] = useState<boolean>(() =>
+    isValidParticipantCode(normalizeParticipantCode(loadParticipantCode()))
+  );
 
   const normalizedParticipantCode = useMemo(
     () => normalizeParticipantCode(participantCode),
@@ -352,9 +355,24 @@ export default function App() {
 
   const handleConnectParticipant = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = normalizeParticipantCode(participantCode);
+    const rawTrimmed = participantCode.trim();
+    if (!rawTrimmed) {
+      setCodeWarning('Digite o apelido do seu cartão antes de entrar.');
+      setConnectFeedback(null);
+      return;
+    }
+    if (!/^[A-Za-z0-9 _-]{2,24}$/.test(rawTrimmed)) {
+      setCodeWarning(
+        'Opa! Use de 2 a 24 letras (sem acento), números, hífen ou underline — sem emoji, igualzinho ao seu cartão.'
+      );
+      setConnectFeedback(null);
+      return;
+    }
+    const cleaned = normalizeParticipantCode(rawTrimmed);
     if (!isValidParticipantCode(cleaned)) {
-      setCodeWarning('Use de 2 a 24 letras, números, hífen ou underline (ex.: 8A-01).');
+      setCodeWarning(
+        'Use de 2 a 24 letras (sem acento), números, hífen ou underline — igualzinho ao seu cartão.'
+      );
       setConnectFeedback(null);
       return;
     }
@@ -377,14 +395,27 @@ export default function App() {
           myParticipant?.completedExerciseIds || []
         ),
       });
+      setHasEnteredSession(true);
       setConnectFeedback(
         cloudConnected
-          ? `Código ${cleaned} conectado. Aguarde a liberação dos módulos pelo professor se necessário.`
-          : `Código ${cleaned} salvo neste dispositivo (modo offline).`
+          ? `Tudo pronto, ${cleaned}! Escolha um módulo liberado para começar.`
+          : `Apelido ${cleaned} salvo neste aparelho (modo offline).`
       );
     } finally {
       setConnecting(false);
     }
+  };
+
+  const handleSwitchParticipant = () => {
+    setHasEnteredSession(false);
+    setActiveView('home');
+    setModuleLockNotice(null);
+    setLevel2LockNotice(null);
+    setConnectFeedback(null);
+    setCodeWarning(null);
+    window.setTimeout(() => {
+      document.getElementById('participant-code-input')?.focus();
+    }, 40);
   };
 
   const handleMarkCompleted = (exerciseId: string) => {
@@ -554,9 +585,7 @@ export default function App() {
       if (!isLevel2UnlockedFor(moduleId)) {
         setShowLevel3Gate(false);
         setFadingLevel('level-1');
-        setLevel2LockNotice(
-          'Conclua 1 exemplo-âncora no Nível 1 para liberar o Nível 2.'
-        );
+        setLevel2LockNotice('Conclua 1 exemplo no Nível 1 para liberar o Nível 2.');
         return;
       }
       setShowLevel3Gate(false);
@@ -579,7 +608,8 @@ export default function App() {
     setShowLevel3Gate(false);
 
     if (collectionMode && !isValidParticipantCode(normalizedParticipantCode)) {
-      setCodeWarning('Informe seu código de participante (ex.: 8A-01) e toque em Conectar.');
+      setHasEnteredSession(false);
+      setCodeWarning('Digite o apelido do seu cartão e toque em Entrar nos módulos.');
       setActiveView('home');
       window.setTimeout(() => {
         document.getElementById('participant-code-input')?.focus();
@@ -610,9 +640,7 @@ export default function App() {
 
     if (level === 'level-2' && !isLevel2UnlockedFor(moduleId)) {
       setFadingLevel('level-1');
-      setLevel2LockNotice(
-        'Conclua 1 exemplo-âncora no Nível 1 para liberar o Nível 2.'
-      );
+      setLevel2LockNotice('Conclua 1 exemplo no Nível 1 para liberar o Nível 2.');
       return;
     }
     if (level === 'level-3' && !isLevel3UnlockedFor(moduleId)) {
@@ -650,33 +678,35 @@ export default function App() {
             Central de Exercícios
           </button>
 
-          {/* Zone 2: 4 concise single-line nav links */}
-          <nav
-            aria-label="Módulos de polinômios"
-            className="hidden md:flex items-center gap-6 text-sm font-medium"
-          >
-            {MODULES.map((mod) => {
-              const isActive = activeView === mod.id;
-              const open = isModuleOpen(mod.id);
-              return (
-                <button
-                  key={mod.id}
-                  type="button"
-                  onClick={() => openModule(mod.id, 'level-1')}
-                  className={`inline-flex items-center gap-1 py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1B4F72] ${
-                    isActive
-                      ? 'border-[#1B4F72] text-[#1B4F72]'
-                      : open
-                        ? 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
-                        : 'border-transparent text-slate-400 hover:text-slate-600'
-                  }`}
-                >
-                  {!open && <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />}
-                  {mod.navLabel}
-                </button>
-              );
-            })}
-          </nav>
+          {/* Zone 2: 4 concise single-line nav links (shown only after entering session) */}
+          {hasEnteredSession && (
+            <nav
+              aria-label="Módulos de polinômios"
+              className="hidden md:flex items-center gap-6 text-sm font-medium"
+            >
+              {MODULES.map((mod) => {
+                const isActive = activeView === mod.id;
+                const open = isModuleOpen(mod.id);
+                return (
+                  <button
+                    key={mod.id}
+                    type="button"
+                    onClick={() => openModule(mod.id, 'level-1')}
+                    className={`inline-flex items-center gap-1 py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1B4F72] ${
+                      isActive
+                        ? 'border-[#1B4F72] text-[#1B4F72]'
+                        : open
+                          ? 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
+                          : 'border-transparent text-slate-400 hover:text-slate-600'
+                    }`}
+                  >
+                    {!open && <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />}
+                    {mod.navLabel}
+                  </button>
+                );
+              })}
+            </nav>
+          )}
 
           {/* Zone 3: Discreet protected Teacher/Researcher access */}
           <div className="shrink-0">
@@ -698,8 +728,124 @@ export default function App() {
 
       {/* Main Content */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10">
-        {activeView === 'home' && (
+        {activeView === 'home' && !hasEnteredSession && (
+          <div className="min-h-[calc(100vh-14rem)] flex flex-col items-center justify-center py-6 sm:py-12">
+            <section
+              aria-labelledby="entry-screen-title"
+              className="w-full max-w-lg bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-xs space-y-6"
+            >
+              <div className="space-y-2 text-center">
+                <p className="text-xs font-semibold text-[#1B4F72]">
+                  Operações com Polinômios · 8º ano
+                </p>
+                <h1
+                  id="entry-screen-title"
+                  className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight"
+                >
+                  Fala, lenda! 🫡
+                </h1>
+                <label
+                  htmlFor="participant-code-input"
+                  className="block text-sm sm:text-base text-slate-600 leading-relaxed"
+                >
+                  Digite abaixo o seu apelido de pesquisa (igualzinho ao do seu cartão, sem acento e
+                  sem emoji):
+                </label>
+              </div>
+
+              <form onSubmit={handleConnectParticipant} className="space-y-4">
+                <input
+                  id="participant-code-input"
+                  type="text"
+                  maxLength={24}
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  value={participantCode}
+                  onChange={(e) => {
+                    setParticipantCode(e.target.value.toUpperCase());
+                    if (codeWarning) setCodeWarning(null);
+                  }}
+                  placeholder="Ex: 8A-01"
+                  className={`w-full rounded-xl border px-4 py-3.5 text-center font-mono text-lg font-bold tracking-wide text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-[#1B4F72] focus:ring-2 focus:ring-sky-100 ${
+                    codeWarning ? 'border-amber-500 bg-amber-50/40' : 'border-slate-300 bg-slate-50'
+                  }`}
+                />
+
+                {codeWarning && (
+                  <p
+                    role="alert"
+                    className="text-xs sm:text-sm font-medium text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3.5 py-2.5 text-center"
+                  >
+                    {codeWarning}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={connecting}
+                  className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 text-sm sm:text-base font-semibold rounded-xl bg-[#1B4F72] text-white hover:bg-[#154360] disabled:opacity-60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1B4F72]"
+                >
+                  {connecting ? 'Conectando...' : 'Entrar nos módulos'}
+                  {!connecting && <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />}
+                </button>
+              </form>
+
+              <p className="text-xs text-slate-500 text-center">
+                Não coloque seu nome completo. Seu progresso fica salvo nesse apelido.
+              </p>
+            </section>
+
+            <div className="mt-6">
+              <PWAInstallButton />
+            </div>
+          </div>
+        )}
+
+        {activeView === 'home' && hasEnteredSession && (
           <div className="space-y-8">
+            {/* Compact Active Participant Bar */}
+            <section
+              aria-label="Apelido de pesquisa conectado"
+              className="bg-white border border-slate-200 rounded-xl px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3"
+            >
+              <div className="inline-flex items-center gap-2.5 text-sm text-slate-700 min-w-0">
+                <UserCheck className="w-4 h-4 text-[#1B4F72] shrink-0" aria-hidden="true" />
+                <span className="truncate">
+                  Apelido:{' '}
+                  <strong className="font-mono text-slate-900">
+                    {normalizedParticipantCode || participantCode}
+                  </strong>
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleSwitchParticipant}
+                className="text-xs sm:text-sm font-semibold text-[#1B4F72] hover:underline whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1B4F72]"
+              >
+                Trocar apelido
+              </button>
+            </section>
+
+            {connectFeedback && (
+              <p
+                role="status"
+                className="inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg px-3.5 py-2.5"
+              >
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-700" aria-hidden="true" />
+                {connectFeedback}
+              </p>
+            )}
+
+            {moduleLockNotice && (
+              <p
+                role="alert"
+                className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3.5 py-2.5"
+              >
+                <Lock className="w-4 h-4 shrink-0 text-amber-700" aria-hidden="true" />
+                {moduleLockNotice}
+              </p>
+            )}
+
             {/* Hero + PWA Install */}
             <section className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-6">
               <div className="max-w-2xl">
@@ -707,93 +853,16 @@ export default function App() {
                   Operações com Polinômios · 8º ano do Ensino Fundamental
                 </p>
                 <h1 className="mt-2 text-3xl sm:text-4xl font-bold text-slate-900 tracking-tight text-balance">
-                  Aprenda polinômios com apoio gradual até a autonomia
+                  Escolha um módulo para começar
                 </h1>
                 <p className="mt-3 text-base text-slate-600 leading-relaxed">
-                  Cada módulo acompanha seu raciocínio em três níveis progressivos: primeiro com
-                  andaime conceitual passo a passo, depois com dicas, figuras e checkpoints no
-                  caderno e, por fim, resolução autônoma sem apoios.
+                  Cada módulo avança em três níveis: primeiro exemplos guiados passo a passo, depois
+                  prática no caderno com dicas e figuras e, por fim, desafios sem dicas.
                 </p>
               </div>
               <div className="shrink-0">
                 <PWAInstallButton />
               </div>
-            </section>
-
-            {/* Anonymous Participant Code Strip */}
-            <section
-              aria-label="Identificação anônima do participante"
-              className="bg-white border border-slate-200 rounded-xl px-5 py-4 space-y-3"
-            >
-              <form
-                onSubmit={handleConnectParticipant}
-                className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
-              >
-                <div className="flex items-start gap-3">
-                  <UserCheck className="w-5 h-5 text-[#1B4F72] shrink-0 mt-0.5" aria-hidden="true" />
-                  <div>
-                    <label
-                      htmlFor="participant-code-input"
-                      className="text-sm font-semibold text-slate-900 block"
-                    >
-                      Código anônimo do estudante
-                    </label>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {collectionMode
-                        ? 'Modo coleta ativo: informe o código entregue pelo professor (sem nome completo) e toque em Conectar.'
-                        : 'Use apenas o código fornecido pelo professor (ex.: 8A-01). Seu progresso fica associado a este código.'}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <input
-                    id="participant-code-input"
-                    type="text"
-                    maxLength={24}
-                    value={participantCode}
-                    onChange={(e) => {
-                      setParticipantCode(e.target.value.toUpperCase());
-                      if (e.target.value.trim()) setCodeWarning(null);
-                      setConnectFeedback(null);
-                    }}
-                    placeholder="Ex: 8A-01"
-                    className={`w-full sm:w-40 rounded-lg border px-3.5 py-2 font-mono text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-[#1B4F72] focus:ring-2 focus:ring-sky-100 ${
-                      codeWarning ? 'border-amber-500 bg-amber-50/40' : 'border-slate-300 bg-slate-50'
-                    }`}
-                  />
-                  <button
-                    type="submit"
-                    disabled={connecting}
-                    className="inline-flex items-center justify-center px-4 py-2 text-sm font-semibold rounded-lg bg-[#1B4F72] text-white hover:bg-[#154360] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
-                  >
-                    {connecting ? 'Conectando...' : 'Conectar'}
-                  </button>
-                </div>
-              </form>
-
-              {codeWarning && (
-                <p role="alert" className="text-xs font-semibold text-amber-800">
-                  {codeWarning}
-                </p>
-              )}
-              {connectFeedback && !codeWarning && (
-                <p
-                  role="status"
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-800"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-700" aria-hidden="true" />
-                  {connectFeedback}
-                </p>
-              )}
-              {moduleLockNotice && (
-                <p
-                  role="alert"
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2"
-                >
-                  <Lock className="w-3.5 h-3.5 shrink-0 text-amber-700" aria-hidden="true" />
-                  {moduleLockNotice}
-                </p>
-              )}
             </section>
 
             {/* 4 Focused Polynomial Modules */}
@@ -856,7 +925,7 @@ export default function App() {
                             className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-semibold rounded-lg bg-[#1B4F72] text-white hover:bg-[#154360] transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1B4F72]"
                           >
                             <Compass className="w-4 h-4 shrink-0" aria-hidden="true" />
-                            Nível 1 · Andaime
+                            Nível 1 · Passo a Passo
                           </button>
                           <button
                             type="button"
@@ -944,13 +1013,13 @@ export default function App() {
                       </h1>
                     </div>
                     <p className="text-xs text-slate-500">
-                      Trilha de esvanecimento progressivo dos apoios
+                      Escolha seu nível e avance no seu ritmo
                     </p>
                   </div>
 
                   <div
                     role="tablist"
-                    aria-label="Níveis de esvanecimento do apoio"
+                    aria-label="Níveis do módulo"
                     className="grid grid-cols-1 sm:grid-cols-3 gap-2.5"
                   >
                     {FADING_LEVELS.map((lvl) => {
@@ -1000,7 +1069,7 @@ export default function App() {
                             {locked && lvl.id === 'level-3'
                               ? 'Libera com 75% do N2 ou Verificação Rápida'
                               : locked && lvl.id === 'level-2'
-                                ? 'Conclua 1 exemplo-âncora no Nível 1'
+                                ? 'Conclua 1 exemplo no Nível 1'
                                 : lvl.subtitle}
                           </p>
                         </button>
@@ -1030,7 +1099,7 @@ export default function App() {
                   {fadingLevel === 'level-2' && recommendsLevel3 && (
                     <div className="pt-1 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-[#154360] bg-[#F8FBFE] border border-[#2874A6]/25 rounded-lg px-3.5 py-2.5">
                       <span>
-                        Critério pedagógico atingido: você já concluiu{' '}
+                        Mandou bem! Você já concluiu{' '}
                         <strong className="font-mono">{activeModuleL2Done}/{activeModuleL2Ids.length}</strong>{' '}
                         questões do Nível 2. O Nível 3 já está liberado!
                       </span>

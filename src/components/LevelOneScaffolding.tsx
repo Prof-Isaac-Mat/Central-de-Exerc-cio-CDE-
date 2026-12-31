@@ -471,24 +471,24 @@ interface AnchorPreset {
 
 const MODULE_ANCHORS: Record<PolyModuleId, AnchorPreset[]> = {
   'like-terms': [
-    { id: 'lt-1', label: 'Âncora 1 · Base', expr: '5x + 3 + 2x - 1' },
-    { id: 'lt-2', label: 'Âncora 2 · x² e x', expr: '4x² + 3x - 2x² + 5 - x' },
-    { id: 'lt-3', label: 'Âncora 3 · Anulação', expr: '-3a² + 5a + 4 + 3a² - 2a - 7' },
+    { id: 'lt-1', label: 'Exemplo 1 · Base', expr: '5x + 3 + 2x - 1' },
+    { id: 'lt-2', label: 'Exemplo 2 · x² e x', expr: '4x² + 3x - 2x² + 5 - x' },
+    { id: 'lt-3', label: 'Exemplo 3 · Anulação', expr: '-3a² + 5a + 4 + 3a² - 2a - 7' },
   ],
   'add-sub': [
-    { id: 'as-1', label: 'Âncora 1 · Adição', polyA: '3x² + 2x - 5', polyB: '2x² - 4x + 1', operator: '+' },
-    { id: 'as-2', label: 'Âncora 2 · Subtração', polyA: '5x² + 4x - 2', polyB: '2x² - 3x + 4', operator: '-' },
-    { id: 'as-3', label: 'Âncora 3 · Sinais (−)', polyA: '4a² - a + 6', polyB: '-a² + 5a - 2', operator: '-' },
+    { id: 'as-1', label: 'Exemplo 1 · Adição', polyA: '3x² + 2x - 5', polyB: '2x² - 4x + 1', operator: '+' },
+    { id: 'as-2', label: 'Exemplo 2 · Subtração', polyA: '5x² + 4x - 2', polyB: '2x² - 3x + 4', operator: '-' },
+    { id: 'as-3', label: 'Exemplo 3 · Sinais (−)', polyA: '4a² - a + 6', polyB: '-a² + 5a - 2', operator: '-' },
   ],
   multiply: [
-    { id: 'mul-1', label: 'Âncora 1 · Monômio', polyA: '3x', polyB: '2x + 5' },
-    { id: 'mul-2', label: 'Âncora 2 · Sinal (−)', polyA: '-2a', polyB: 'a² - 3a + 4' },
-    { id: 'mul-3', label: 'Âncora 3 · Binômios', polyA: '2x + 3', polyB: 'x - 4' },
+    { id: 'mul-1', label: 'Exemplo 1 · Monômio', polyA: '3x', polyB: '2x + 5' },
+    { id: 'mul-2', label: 'Exemplo 2 · Sinal (−)', polyA: '-2a', polyB: 'a² - 3a + 4' },
+    { id: 'mul-3', label: 'Exemplo 3 · Binômios', polyA: '2x + 3', polyB: 'x - 4' },
   ],
   division: [
-    { id: 'div-1', label: 'Âncora 1 · ÷ Monômio', polyA: '6x² + 9x', polyB: '3x' },
-    { id: 'div-2', label: 'Âncora 2 · Trinômio ÷ Mon.', polyA: '8a³ - 4a² + 12a', polyB: '4a' },
-    { id: 'div-3', label: 'Âncora 3 · Chave (Binômio)', polyA: 'x² + 5x + 6', polyB: 'x + 2' },
+    { id: 'div-1', label: 'Exemplo 1 · ÷ Monômio', polyA: '6x² + 9x', polyB: '3x' },
+    { id: 'div-2', label: 'Exemplo 2 · Trinômio ÷ Mon.', polyA: '8a³ - 4a² + 12a', polyB: '4a' },
+    { id: 'div-3', label: 'Exemplo 3 · Chave (Binômio)', polyA: 'x² + 5x + 6', polyB: 'x + 2' },
   ],
 };
 
@@ -741,19 +741,19 @@ export function LevelOneScaffolding({
       >
         <div>
           <p className="text-xs font-semibold text-[#1B4F72] uppercase tracking-wider">
-            Nível 1 · Andaime Completo
+            Nível 1 · Passo a Passo
           </p>
           <h2 className="mt-1 text-lg font-bold text-slate-900">{moduleLabel}</h2>
           <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-            A expressão é construída passo a passo com você. O resultado final só aparece depois que
-            você valida cada decisão conceitual.
+            A expressão é montada passo a passo com você. O resultado final só aparece depois que
+            você valida cada etapa.
           </p>
         </div>
 
-        {/* Exemplos-âncora controlados para a turma */}
+        {/* Exemplos guiados para a turma */}
         <div className="space-y-1.5">
           <p className="text-xs font-medium text-slate-500">
-            Exemplos-âncora (sequência sugerida)
+            Exemplos (sequência sugerida)
           </p>
           <div className="flex flex-wrap gap-1.5">
             {anchors.map((preset) => {
@@ -779,10 +779,10 @@ export function LevelOneScaffolding({
         {/* Dynamic Inputs (hidden during classroom collectionMode to prevent bypassing fading) */}
         {collectionMode ? (
           <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3.5 space-y-1">
-            <p className="text-xs font-semibold text-slate-700">Modo Coleta ativo</p>
+            <p className="text-xs font-semibold text-slate-700">Atividade em sala</p>
             <p className="text-xs text-slate-600 leading-relaxed">
-              Use os três exemplos-âncora acima para estudar os passos conceituais. A entrada livre
-              fica temporariamente pausada durante a atividade avaliativa em sala.
+              Use os três exemplos acima para praticar cada passo. A entrada livre fica pausada
+              durante a atividade em sala.
             </p>
           </div>
         ) : (
@@ -941,7 +941,7 @@ export function LevelOneScaffolding({
             className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-lg bg-[#1B4F72] text-white hover:bg-[#154360] transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1B4F72]"
           >
             <Play className="w-4 h-4 shrink-0" aria-hidden="true" />
-            Iniciar Andaime
+            Começar passo a passo
           </button>
           {!collectionMode && (
             <button
@@ -961,15 +961,14 @@ export function LevelOneScaffolding({
         {!run ? (
           <div className="h-full flex flex-col justify-center items-start py-8 space-y-3 max-w-lg">
             <p className="text-xs font-semibold text-[#1B4F72] uppercase tracking-wider">
-              Zona de Construção Guiada
+              Vamos resolver juntos
             </p>
             <h3 className="text-xl font-bold text-slate-900">
-              Clique em “Iniciar Andaime” para construir a resolução passo a passo
+              Toque em “Começar passo a passo” para montar a resolução
             </h3>
             <p className="text-sm text-slate-600 leading-relaxed">
-              Neste primeiro nível, você acompanha cada etapa organizando o raciocínio antes de ver
-              o resultado final. Você pode usar o exemplo já preenchido, gerar outro ou digitar uma
-              expressão do seu caderno.
+              Aqui você acompanha cada etapa organizando o raciocínio antes de ver o resultado
+              final. Escolha um dos exemplos ao lado para começar.
             </p>
           </div>
         ) : (

@@ -123,7 +123,7 @@ export function LevelThreeGateCard({
           {challenge.title}
         </h2>
         <p className="text-sm text-slate-600 leading-relaxed">
-          Para pular direto para o <strong>Nível 3 (Autônomo)</strong> antes de concluir 75% do
+          Para pular direto para o <strong>Nível 3 (Desafio Solo)</strong> antes de concluir 75% do
           Nível 2, resolva esta verificação rápida sem dicas e explique brevemente o porquê.
         </p>
       </div>

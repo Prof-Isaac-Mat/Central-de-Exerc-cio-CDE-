@@ -406,8 +406,8 @@ export function LevelPracticeStage({
 
         <p className="text-xs text-slate-500">
           {isLevel2
-            ? 'Andaime Parcial · Dicas progressivas sem entregar a resposta final'
-            : 'Resolução Autônoma · Esvanecimento completo (sem dicas)'}
+            ? 'Nível 2 · Dicas quando precisar (sem entregar a resposta)'
+            : 'Nível 3 · Desafio solo (sem dicas)'}
         </p>
       </div>
 
